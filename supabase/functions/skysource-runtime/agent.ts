@@ -621,7 +621,13 @@ async function ownedTerminal(ownerId: string, terminalId: string) {
 
 export async function pollTerminal(ownerId: string, terminalId: string) {
   const row = await ownedTerminal(ownerId, terminalId);
-  const result = await shellPoll(ownerId, String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
+  let result: any;
+  try {
+    result = await shellPoll(ownerId, String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
+  } catch (error) {
+    await db().unsafe("update public.skysource_terminal_sessions set status='expired',ended_at=now(),updated_at=now() where id=$1 and owner_id=$2", [terminalId, ownerId]);
+    throw error;
+  }
   const exit = result.records.find((r: any) => r.type === "exit");
   const shouldSync = Boolean(exit) || !row.last_sync_at || Date.now() - new Date(row.last_sync_at).getTime() > 10000;
   if (shouldSync) {
