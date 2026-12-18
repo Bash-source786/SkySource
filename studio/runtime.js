@@ -34,6 +34,9 @@
   }
 
   function provider() {
+    const p = current();
+    if (p && p.modelProvider) return p.modelProvider;
+    try { const s = JSON.parse(localStorage.getItem("skysource.studio.settings.v1") || "{}"); if (s.provider) return s.provider; } catch {}
     return $("provider") ? $("provider").value : "openrouter";
   }
 
@@ -327,7 +330,8 @@
       state.terminalTimer = setTimeout(pollTerminal, 1200);
     } catch (e) {
       stopTerminalPolling();
-      if ($("terminalStatus")) $("terminalStatus").textContent = "Terminal disconnected: " + (e.message || "reconnect");
+      state.terminalId = null;
+      if ($("terminalStatus")) $("terminalStatus").textContent = "Terminal disconnected: " + (e.message || "reconnect") + ". Press Start terminal to reconnect.";
     }
   }
 
