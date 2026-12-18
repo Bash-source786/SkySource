@@ -476,10 +476,10 @@ async function processTask(task: Record<string, any>) {
   if (!agents.length) throw new Error("The agent configuration no longer exists.");
   const agent = agents[0];
   const runtime = await createOrGetRuntime(ownerId, String(task.workspace_id), String(task.agent_id));
-  await db().unsafe("update public.skysource_tasks set runtime_id=$1,updated_at=now() where id=$2", [runtime.id, task.id]);
+  await db().unsafe("update public.skysource_tasks set runtime_id=$1,updated_at=now() where id=$2 and status='running' and cancel_requested_at is null", [runtime.id, task.id]);
   if (runtime.status === "provisioning" || runtime.status === "creating" || !runtime.sandbox_id) {
     await db().unsafe(
-      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,last_progress_at=now(),updated_at=now() where id=$1",
+      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,last_progress_at=now(),updated_at=now() where id=$1 and status='running' and cancel_requested_at is null",
       [task.id],
     );
     await addEvent(task, "runtime_starting", { message: "Provisioning your isolated Linux computer." });
@@ -493,7 +493,7 @@ async function processTask(task: Record<string, any>) {
   }
   if (sandbox.status !== "RUNNING") {
     await db().unsafe(
-      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,updated_at=now() where id=$1",
+      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,updated_at=now() where id=$1 and status='running' and cancel_requested_at is null",
       [task.id],
     );
     await addEvent(task, "runtime_waking", { message: "Waking the isolated Linux computer." });
@@ -537,10 +537,11 @@ async function processTask(task: Record<string, any>) {
       await syncWorkspaceToDb(ownerId, String(task.workspace_id), sandbox);
       await db().unsafe("update public.skysource_agent_runtimes set checkpoint_pending=true,updated_at=now() where id=$1 and owner_id=$2", [runtime.id, ownerId]);
       await addEvent(task, "checkpoint_pending", { message: "Project files synced. Saving a full computer snapshot in the background." });
-      await db().unsafe(
-        "update public.skysource_tasks set status='completed',lease_until=null,completed_at=now(),last_progress_at=now(),agent_state=$1::jsonb,updated_at=now() where id=$2",
+      const completedRows = await db().unsafe(
+        "update public.skysource_tasks set status='completed',lease_until=null,completed_at=now(),last_progress_at=now(),agent_state=$1::jsonb,updated_at=now() where id=$2 and status='running' and cancel_requested_at is null returning id",
         [JSON.stringify({ hydrated: true, history }), task.id],
       );
+      if (!completedRows.length) return;
       await addEvent(task, "completed", { message: finalText.slice(0, 2000) });
       completed = true;
       break;
@@ -564,17 +565,18 @@ async function processTask(task: Record<string, any>) {
     }
     state.history = history;
     await db().unsafe(
-      "update public.skysource_tasks set agent_state=$1::jsonb,last_progress_at=now(),lease_until=now()+interval '55 seconds',updated_at=now() where id=$2",
+      "update public.skysource_tasks set agent_state=$1::jsonb,last_progress_at=now(),lease_until=now()+interval '55 seconds',updated_at=now() where id=$2 and status='running' and cancel_requested_at is null",
       [JSON.stringify(state), task.id],
     );
   }
   if (!completed) {
     await syncWorkspaceToDb(ownerId, String(task.workspace_id), sandbox);
     state.history = history;
-    await db().unsafe(
-      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,agent_state=$1::jsonb,last_progress_at=now(),updated_at=now() where id=$2",
+    const requeued = await db().unsafe(
+      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,agent_state=$1::jsonb,last_progress_at=now(),updated_at=now() where id=$2 and status='running' and cancel_requested_at is null returning id",
       [JSON.stringify(state), task.id],
     );
+    if (!requeued.length) return;
     await addEvent(task, "continuing", { message: "Saved progress. The background agent will continue automatically." });
   }
 }
