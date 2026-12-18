@@ -104,7 +104,7 @@ async function railwayGraphQL(accessToken: string, query: string, variables?: Re
 }
 
 export async function startRailwayOAuth(ownerId: string) {
-  const config = oauthConfig();
+  const config = await oauthConfig();
   const state = randomToken(32);
   const verifier = randomToken(48);
   const challengeBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
