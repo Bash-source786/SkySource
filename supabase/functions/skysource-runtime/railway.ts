@@ -321,8 +321,8 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
     }
   }
   const active = await db().unsafe(
-    "select count(*)::int as count from public.skysource_agent_runtimes where owner_id=$1 and environment_id=$2 and agent_id<>$3 and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'",
-    [ownerId, access.environmentId, agentId],
+    "select count(*)::int as count from public.skysource_agent_runtimes where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4) and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'",
+    [access.projectId, access.environmentId, ownerId, agentId],
   );
   if (Number(active[0]?.count || 0) >= 8) {
     throw new Error("This Railway environment already has eight active SkySource computers. Finish or close one agent before starting another.");
