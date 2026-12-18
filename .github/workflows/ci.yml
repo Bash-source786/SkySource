@@ -15,3 +15,9 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile app.py
       - run: python -c "from app import app; print(app.title)"
+      - name: Extended branch tests
+        if: github.event_name == 'pull_request'
+        run: |
+          pip install playwright pytest
+          python -m py_compile app.py browser_runtime.py skysource.py
+          pytest -q
