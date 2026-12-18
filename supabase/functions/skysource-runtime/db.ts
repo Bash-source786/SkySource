@@ -31,19 +31,19 @@ export function randomToken(bytes = 32): string {
   return base64url(value);
 }
 
-export function base64url(value: Uint8Array): string {
+export function base64url(value: Uint8Array<ArrayBuffer>): string {
   let binary = "";
   for (const byte of value) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-export function base64(value: Uint8Array): string {
+export function base64(value: Uint8Array<ArrayBuffer>): string {
   let binary = "";
   for (const byte of value) binary += String.fromCharCode(byte);
   return btoa(binary);
 }
 
-export function fromBase64(value: string): Uint8Array {
+export function fromBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
@@ -57,7 +57,7 @@ export async function sha256(value: string): Promise<string> {
 
 async function encryptionKey(): Promise<CryptoKey> {
   const encoded = await vaultSecret("skysource_encryption_key");
-  const raw = encoded.startsWith("hex:")
+  const raw: Uint8Array<ArrayBuffer> = encoded.startsWith("hex:")
     ? new Uint8Array(encoded.slice(4).match(/.{1,2}/g)?.map((x) => parseInt(x, 16)) || [])
     : fromBase64(encoded);
   if (raw.length !== 32) throw new Error("SkySource encryption key must contain exactly 32 bytes.");
