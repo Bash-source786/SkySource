@@ -8,7 +8,7 @@ export function db(): Sql {
   const url = Deno.env.get("SUPABASE_DB_URL");
   if (!url) throw new Error("SUPABASE_DB_URL is unavailable in this Edge Function.");
   sqlClient = postgres(url, {
-    max: 1,
+    max: 3,
     idle_timeout: 10,
     connect_timeout: 10,
     prepare: false,
