@@ -326,7 +326,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       return { row: current[0], create: false };
     }
     const rows = await tx.unsafe(
-      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,checkpoint_name=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpoint_name end,status='provisioning',updated_at=now() returning *",
+      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,checkpoint_name=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpoint_name end,checkpointed_at=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpointed_at end,status='provisioning',updated_at=now() returning *",
       [ownerId, workspaceId, agentId, access.projectId, access.environmentId],
     );
     return { row: rows[0], create: true };
@@ -339,9 +339,9 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       try {
         const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: access.environmentId });
         if (checkpoints.some((item) => item.key === checkpointName)) template = { name: checkpointName };
-        else await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+        else await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
       } catch {
-        await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+        await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
       }
     }
     const input: Record<string, any> = {
@@ -525,21 +525,21 @@ export async function checkpointRuntime(ownerId: string, runtimeId: string, sand
   const owned = checkpoints.filter((item) => item.key.startsWith("skysource-agent-"));
   if (!alreadyExists && owned.length >= 8) {
     const candidates = await db().unsafe(
-      "select r.id,r.owner_id,r.agent_id,r.checkpoint_name from public.skysource_agent_runtimes r where r.project_id=$1 and r.environment_id=$2 and r.checkpoint_name is not null and r.checkpoint_name<>$3 and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.updated_at asc limit 1",
+      "select r.id,r.owner_id,r.agent_id,r.checkpoint_name from public.skysource_agent_runtimes r where r.project_id=$1 and r.environment_id=$2 and r.checkpoint_name is not null and r.checkpoint_name<>$3 and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.checkpointed_at asc nulls first limit 1",
       [row.project_id, row.environment_id, name],
     );
     const victim = candidates.find((candidate: any) => owned.some((item) => item.key === candidate.checkpoint_name));
     if (!victim) return { saved: false, reason: "checkpoint_limit" };
     const checkpoint = owned.find((item) => item.key === victim.checkpoint_name);
     if (checkpoint) await Sandbox.deleteCheckpoint(checkpoint.id, { token: access.accessToken, environmentId: String(row.environment_id) });
-    await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [victim.id, victim.owner_id]);
+    await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [victim.id, victim.owner_id]);
   }
   const sandbox = sandboxOverride || (await runtimeSandbox(ownerId, runtimeId)).sandbox;
   if (sandbox.status === "RUNNING") {
     await sandbox.exec("pwd");
     await sandbox.checkpoint(name);
     await db().unsafe(
-      "update public.skysource_agent_runtimes set checkpoint_name=$1,last_heartbeat_at=now(),updated_at=now() where id=$2 and owner_id=$3",
+      "update public.skysource_agent_runtimes set checkpoint_name=$1,checkpointed_at=now(),last_heartbeat_at=now(),updated_at=now() where id=$2 and owner_id=$3",
       [name, runtimeId, ownerId],
     );
     return { saved: true, checkpointName: name };
