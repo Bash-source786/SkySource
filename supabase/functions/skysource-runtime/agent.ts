@@ -138,9 +138,11 @@ async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: a
   await sandbox.files.mkdir("/workspace");
   const manifestPath = "/workspace/.skysource-sync-manifest.json";
   let manifest: Array<{ path: string; updated_at: string }> = [];
+  let hasManifest = false;
   try {
-    if (await sandbox.files.exists(manifestPath)) manifest = JSON.parse(await sandbox.files.read(manifestPath));
-  } catch { manifest = []; }
+    hasManifest = await sandbox.files.exists(manifestPath);
+    if (hasManifest) manifest = JSON.parse(await sandbox.files.read(manifestPath));
+  } catch { manifest = []; hasManifest = false; }
   const base = new Map((Array.isArray(manifest) ? manifest : []).map((item) => [String(item.path), String(item.updated_at || "")]));
   const files = await db().unsafe(
     "select path,content,updated_at from public.skysource_files where owner_id=$1 and workspace_id=$2 and deleted_at is null order by path",
@@ -154,7 +156,8 @@ async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: a
     if (total > 5_000_000) throw new Error("This project is too large to hydrate into a free cloud computer (5 MB text limit).");
     const absolute = "/workspace/" + path;
     const exists = await sandbox.files.exists(absolute).catch(() => false);
-    if (!base.has(path) && !exists) {
+    if (!hasManifest || (!base.has(path) && !exists)) {
+      if (!exists) {
       const parts = path.split("/");
       let directory = "/workspace";
       for (const part of parts.slice(0, -1)) {
@@ -162,6 +165,7 @@ async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: a
         if (!await sandbox.files.exists(directory).catch(() => false)) await sandbox.files.mkdir(directory).catch(() => {});
       }
       await sandbox.files.write(absolute, content);
+      }
       base.set(path, String(file.updated_at || new Date().toISOString()));
     }
   }
