@@ -1,3 +1,4 @@
+import { Sandbox } from "npm:railway@3.22.0";
 import { assertEquals, assertThrows, assertStringIncludes } from "jsr:@std/assert@1.0.14";
 import { safeProjectPath, safeCwd, safeModelEndpoint, base64, fromBase64 } from "../supabase/functions/skysource-runtime/db.ts";
 
@@ -66,4 +67,12 @@ Deno.test("Long-running tasks do not consume retry attempts on normal progress",
   assertStringIncludes(source, "status='running' and cancel_requested_at is null");
   assertStringIncludes(source, "function compactHistory");
   assertStringIncludes(source, "for (let step = 0; step < 2");
+});
+
+
+Deno.test("Railway sandbox SDK methods used by the cloud runtime are present", () => {
+  assertEquals(typeof Sandbox.create, "function");
+  assertEquals(typeof Sandbox.connect, "function");
+  assertEquals(typeof Sandbox.checkpoints, "function");
+  assertEquals(typeof Sandbox.deleteCheckpoint, "function");
 });
