@@ -36,7 +36,7 @@ In Supabase Dashboard → Authentication → URL Configuration, add:
 
 https://skysource-studio-live.onrender.com/**
 
-to the Redirect URLs allow-list. Do not change the project-wide Site URL because the same Supabase project is used by BasePay. SkySource sends the current site origin as the per-sign-up email confirmation redirect. Keep email confirmation enabled if desired; users must confirm before signing in when the project requires it.
+to the Redirect URLs allow-list. Do not change the project-wide Site URL because the same Supabase project is used by BasePay. SkySource sends the current site origin as the per-sign-up email confirmation redirect. Keep email signups enabled for open registration. If email confirmation is required, configure custom SMTP before opening registration to the public: Supabase's default mailer only delivers to project-team addresses. Enabling `mailer_autoconfirm` avoids confirmation emails but changes the verification model for every app sharing this Supabase project.
 
 ## Railway connection
 
