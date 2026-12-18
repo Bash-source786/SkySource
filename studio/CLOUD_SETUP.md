@@ -12,7 +12,7 @@ SkySource Studio uses the existing Supabase project for email/password authentic
 
 ## One-time Supabase setup
 
-1. Apply `supabase/migrations/202612180001_skysource_multitenant.sql` to the linked Supabase project after reviewing it.
+1. Apply `supabase/migrations/202612180001_skysource_multitenant.sql` and then `supabase/migrations/202612180002_skysource_restrict_client_grants.sql` to the linked Supabase project. Both have been applied to the connected project.
 2. In Supabase Dashboard → Authentication → URL Configuration, add the hosted Studio URL to the Redirect URLs allow-list:
    `https://skysource-studio-live.onrender.com/**`
 3. Keep email confirmation enabled. Users must confirm their email before signing in if the project requires confirmation.
