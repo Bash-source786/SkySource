@@ -279,7 +279,7 @@ export async function selectRailwayEnvironment(ownerId: string, projectId: strin
   return { projectId, projectName: String(project.name), environmentId, environmentName: environment.name };
 }
 
-export async function createOrGetRuntime(ownerId: string, workspaceId: string, agentId: string) {
+export async function createOrGetRuntime(ownerId: string, workspaceId: string, agentId: string): Promise<any> {
   const access = await getRailwayAccess(ownerId);
   const existing = await db().unsafe(
     "select * from public.skysource_agent_runtimes where owner_id=$1 and agent_id=$2 limit 1",
@@ -346,6 +346,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
   if (reservation.capacity) {
     return { status: "capacity", sandbox_id: null, message: "This Railway environment has reached SkySource's eight-computer fair-use limit. The task will wait until a computer is free." };
   }
+  if (!reservation.row) throw new Error("Could not reserve a cloud computer.");
   if (!reservation.create) return { ...reservation.row, status: "provisioning" };
   try {
     let template: { name: string } | undefined;
