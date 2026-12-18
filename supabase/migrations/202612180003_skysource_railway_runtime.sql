@@ -98,6 +98,14 @@ create unique index if not exists skysource_tasks_owner_idempotency_key
   on public.skysource_tasks(owner_id, idempotency_key)
   where idempotency_key is not null;
 
+-- The worker and Studio use "completed" as the terminal success state.
+alter table public.skysource_tasks
+  drop constraint if exists skysource_tasks_status_check;
+alter table public.skysource_tasks
+  add constraint skysource_tasks_status_check
+  check (status in ('queued','running','waiting_approval','succeeded','completed','failed','cancelled','paused'));
+
+
 create table if not exists public.skysource_terminal_sessions (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
