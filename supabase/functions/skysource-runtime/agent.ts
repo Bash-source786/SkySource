@@ -347,7 +347,7 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
     " print(json.dumps({'url':page.url,'title':page.title(),'text':text}))",
     " open(state_path,'w').write(json.dumps({'url':page.url}))",
     " ctx.close()",
-  ].join("\\n\\n");
+  ].join("\n\n");
   await sandbox.files.write("/workspace/.skysource-browser.py", script);
   const payload = btoa(JSON.stringify(args));
   const command = "python3 /workspace/.skysource-browser.py " + "'" + payload + "'";
