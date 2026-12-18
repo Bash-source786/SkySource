@@ -64,6 +64,8 @@
     if (!user) return;
     p.agentId = p.agentId || uuid();
     p.conversationId = p.conversationId || uuid();
+    p.fileMeta = p.fileMeta || {};
+    p.deletedFiles = p.deletedFiles || {};
     const owner_id = user.id;
     let cfg = {};
     try { cfg = JSON.parse(localStorage.getItem("skysource.studio.settings.v1") || "{}"); } catch {}
@@ -76,13 +78,90 @@
     p.memoryId = p.memoryId || uuid();
     const {error:memoryError} = await client.from("skysource_memories").upsert({id:p.memoryId,workspace_id:p.id,agent_id:p.agentId,owner_id,content:String(p.agentMemory||"").slice(0,8000)},{onConflict:"id"});
     if(memoryError)throw memoryError;
-    const {data:oldFiles,error:oldError}=await client.from("skysource_files").select("path").eq("workspace_id",p.id).eq("owner_id",owner_id);
-    if(oldError)throw oldError;
-    const wanted=new Set(Object.keys(p.files||{}));
-    const stale=(oldFiles||[]).map(f=>f.path).filter(path=>!wanted.has(path));
-    if(stale.length){const {error}=await client.from("skysource_files").delete().eq("workspace_id",p.id).eq("owner_id",owner_id).in("path",stale);if(error)throw error;}
-    const fileRows=Object.entries(p.files||{}).map(([path,content])=>({workspace_id:p.id,owner_id,path,content:String(content)}));
-    if(fileRows.length){const {error}=await client.from("skysource_files").upsert(fileRows,{onConflict:"workspace_id,path"});if(error)throw error;}
+
+    const {data:remoteRows,error:remoteError}=await client.from("skysource_files").select("path,content,updated_at,deleted_at").eq("workspace_id",p.id).eq("owner_id",owner_id);
+    if(remoteError)throw remoteError;
+    const remoteMap = new Map((remoteRows||[]).map(file=>[file.path,file]));
+    const mergedFiles = {}, mergedMeta = {}, nextDeleted = {}, upsertRows = [], deletePaths = [], conflicts = [];
+    const paths = new Set([...Object.keys(p.files||{}),...remoteMap.keys(),...Object.keys(p.deletedFiles||{})]);
+    for(const path of paths){
+      const remote=remoteMap.get(path);
+      const localExists=Object.prototype.hasOwnProperty.call(p.files||{},path);
+      const localMeta=p.fileMeta[path]||{};
+      const localUpdated=Number(localMeta.updatedAt||0);
+      const lastSynced=Number(localMeta.lastSyncedAt||0);
+      const localDeleted=p.deletedFiles[path];
+      const remoteUpdated=remote?Date.parse(remote.updated_at||"")||0:0;
+      if(localDeleted){
+        const deletedAt=Number(localDeleted.deletedAt||Date.now());
+        if(remote&&!remote.deleted_at&&remoteUpdated>deletedAt){
+          mergedFiles[path]=remote.content;
+          mergedMeta[path]={updatedAt:remoteUpdated,lastSyncedAt:remoteUpdated};
+        }else{
+          if(remote&&!remote.deleted_at)deletePaths.push(path);
+          nextDeleted[path]={deletedAt,content:localDeleted.content??null};
+        }
+        continue;
+      }
+      if(remote&&remote.deleted_at){
+        const remoteDeleted=Date.parse(remote.deleted_at)||remoteUpdated;
+        if(localExists&&localUpdated>remoteDeleted){
+          mergedFiles[path]=p.files[path];
+          mergedMeta[path]={updatedAt:localUpdated,lastSyncedAt:remoteDeleted};
+          upsertRows.push({path,content:p.files[path]});
+        }else nextDeleted[path]={deletedAt:remoteDeleted,content:null};
+        continue;
+      }
+      if(localExists&&remote){
+        const localChanged=localUpdated>lastSynced;
+        const remoteChanged=remoteUpdated>lastSynced;
+        if(remoteChanged&&!localChanged){
+          mergedFiles[path]=remote.content;
+          mergedMeta[path]={updatedAt:remoteUpdated,lastSyncedAt:remoteUpdated};
+        }else if(remoteChanged&&localChanged&&remoteUpdated>localUpdated){
+          const conflictPath=(path.slice(0,175)+".conflict-local-"+Date.now());
+          mergedFiles[conflictPath]=p.files[path];
+          mergedMeta[conflictPath]={updatedAt:Date.now(),lastSyncedAt:0};
+          upsertRows.push({path:conflictPath,content:p.files[path]});
+          conflicts.push(conflictPath);
+          mergedFiles[path]=remote.content;
+          mergedMeta[path]={updatedAt:remoteUpdated,lastSyncedAt:remoteUpdated};
+        }else{
+          mergedFiles[path]=p.files[path];
+          mergedMeta[path]={updatedAt:localUpdated||remoteUpdated,lastSyncedAt:remoteUpdated};
+          if(localChanged)upsertRows.push({path,content:p.files[path]});
+        }
+      }else if(localExists&&!remote){
+        mergedFiles[path]=p.files[path];
+        mergedMeta[path]={updatedAt:localUpdated||Date.now(),lastSyncedAt:0};
+        upsertRows.push({path,content:p.files[path]});
+      }else if(!localExists&&remote){
+        mergedFiles[path]=remote.content;
+        mergedMeta[path]={updatedAt:remoteUpdated,lastSyncedAt:remoteUpdated};
+      }
+    }
+    p.files=mergedFiles;
+    p.fileMeta=mergedMeta;
+    p.deletedFiles=nextDeleted;
+    const stamp=new Date().toISOString();
+    const rowsToWrite=upsertRows.map(file=>({workspace_id:p.id,owner_id,path:file.path,content:String(file.content),deleted_at:null,updated_at:stamp}));
+    if(rowsToWrite.length){
+      const {data:written,error}=await client.from("skysource_files").upsert(rowsToWrite,{onConflict:"workspace_id,path"}).select("path,updated_at");
+      if(error)throw error;
+      for(const file of written||[]){
+        const updated=Date.parse(file.updated_at)||Date.now();
+        p.fileMeta[file.path]={updatedAt:updated,lastSyncedAt:updated};
+        delete p.deletedFiles[file.path];
+      }
+    }
+    if(deletePaths.length){
+      const {data:deleted,error}=await client.from("skysource_files").update({deleted_at:stamp,updated_at:stamp}).eq("workspace_id",p.id).eq("owner_id",owner_id).in("path",deletePaths).select("path,deleted_at");
+      if(error)throw error;
+      for(const file of deleted||[])p.deletedFiles[file.path]={deletedAt:Date.parse(file.deleted_at)||Date.now(),content:null};
+    }
+    if(window.SkySourceStudio.saveLocal)window.SkySourceStudio.saveLocal();
+    if(window.SkySourceStudio.refreshFiles)window.SkySourceStudio.refreshFiles();
+    if(conflicts.length)window.SkySourceStudio.toast("Concurrent edit saved as a conflict copy: "+conflicts[0]);
     const messageRows=(p.messages||[]).map(m=>({id:m.id||(m.id=uuid()),conversation_id:p.conversationId,workspace_id:p.id,owner_id,role:["user","assistant","system","tool"].includes(m.role)?m.role:"assistant",content:String(m.content||""),created_at:m.created_at||new Date().toISOString()}));
     if(messageRows.length){const {error}=await client.from("skysource_messages").upsert(messageRows,{onConflict:"id"});if(error)throw error;}
   }
