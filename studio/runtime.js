@@ -238,7 +238,10 @@
             $("browserImage").classList.remove("hidden");
           }
           if ($("browserStatus")) $("browserStatus").textContent = "Screenshot captured by the cloud agent.";
-        } else if (event.event_type === "continuing") setRuntimeStatus("Background agent continuing");
+        } else if (event.event_type === "checkpoint_pending") setRuntimeStatus("Saving full computer snapshot");
+        else if (event.event_type === "checkpoint_saved") setRuntimeStatus("Full computer snapshot saved");
+        else if (event.event_type === "checkpoint_warning") setRuntimeStatus("Project synced · snapshot unavailable");
+        else if (event.event_type === "continuing") setRuntimeStatus("Background agent continuing");
         else if (event.event_type === "retrying") setRuntimeStatus("Retrying: " + String(payload.message || ""));
       });
       if (task.status === "completed") {
@@ -246,7 +249,7 @@
         setRuntimeStatus("Cloud agent finished");
         await cloud().refreshProject();
         state.taskId = null;
-        notify("Cloud agent finished and synced its changes.");
+        notify("Cloud agent finished. Files synced; full computer snapshot queued.");
         return;
       }
       if (task.status === "failed") {
@@ -453,7 +456,7 @@
         $("browserImage").classList.remove("hidden");
       }
       if ($("browserTextOutput")) $("browserTextOutput").textContent = result.text || "";
-      if ($("browserStatus")) $("browserStatus").textContent = (result.title ? result.title + " · " : "") + (result.url || "Browser ready");
+      if ($("browserStatus")) $("browserStatus").textContent = (result.title ? result.title + " · " : "") + (result.url || "Browser ready") + (result.checkpointPending ? " · snapshot queued" : "");
     } catch (e) {
       if ($("browserStatus")) $("browserStatus").textContent = e.message || "Browser action failed.";
     }
