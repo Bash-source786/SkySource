@@ -27,7 +27,7 @@
     const result = [];
     for (const w of (workspaces || [])) {
       const [agentsR,convR,filesR] = await Promise.all([
-        client.from("skysource_agents").select("id,name,instructions,model_provider,model_name").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
+        client.from("skysource_agents").select("id,name,instructions,model_provider,model_name,model_endpoint").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
         client.from("skysource_conversations").select("id,title").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
         client.from("skysource_files").select("path,content").eq("workspace_id",w.id).eq("owner_id",owner)
       ]);
@@ -47,7 +47,7 @@
         if (m.error) throw m.error;
         messages = m.data || [];
       }
-      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,memoryId:memory&&memory.id,agentMemory:memory&&memory.content,conversationId:conv&&conv.id});
+      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,modelEndpoint:agent&&agent.model_endpoint,memoryId:memory&&memory.id,agentMemory:memory&&memory.content,conversationId:conv&&conv.id});
     }
     return result;
   }
@@ -60,7 +60,7 @@
     try { cfg = JSON.parse(localStorage.getItem("skysource.studio.settings.v1") || "{}"); } catch {}
     const rows = [
       ["skysource_workspaces",{id:p.id,owner_id,name:String(p.name||"Untitled project").slice(0,80),updated_at:new Date().toISOString()},"id"],
-      ["skysource_agents",{id:p.agentId,workspace_id:p.id,owner_id,name:String(p.agentName||"SkySource Agent").slice(0,60),instructions:p.agentInstructions||"",model_provider:p.modelProvider||cfg.provider||"openrouter",model_name:p.modelName||cfg.model||"openrouter/free"},"id"],
+      ["skysource_agents",{id:p.agentId,workspace_id:p.id,owner_id,name:String(p.agentName||"SkySource Agent").slice(0,60),instructions:p.agentInstructions||"",model_provider:p.modelProvider||cfg.provider||"openrouter",model_name:p.modelName||cfg.model||"openrouter/free",model_endpoint:p.modelEndpoint||cfg.endpoint||null},"id"],
       ["skysource_conversations",{id:p.conversationId,workspace_id:p.id,agent_id:p.agentId,owner_id,title:"Project conversation"},"id"]
     ];
     for (const [table,row,key] of rows) { const {error}=await client.from(table).upsert(row,{onConflict:key}); if(error)throw error; }
@@ -96,7 +96,7 @@
   }
   async function handleSession(session) {
     const next=session && session.user || null, id=next && next.id || null;
-    user=next; refreshAccount();
+    user=next; refreshAccount();window.dispatchEvent(new CustomEvent("skysource:auth",{detail:{user:next}}));
     if(id===lastUserId)return;
     lastUserId=id;
     if(!next){window.SkySourceStudio.applyCloudProjects("",[]);return;}
@@ -143,6 +143,36 @@
     const {error}=await client.auth.signOut();
     if(error)showError(error.message);else $("accountModal").classList.add("hidden");
   });
+
+  window.SkySourceCloud = {
+    getUser: () => user,
+    getSession: async () => {
+      const { data, error } = await client.auth.getSession();
+      if (error) throw error;
+      return data.session;
+    },
+    invoke: async (route, payload = {}, method = "POST") => {
+      const session = await window.SkySourceCloud.getSession();
+      if (!session) throw new Error("Sign in to use SkySource cloud features.");
+      const url = SUPABASE_URL + "/functions/v1/skysource-runtime/" + String(route).replace(/^\/+/, "");
+      const response = await fetch(method === "GET" ? url + (payload.query || "") : url, {
+        method,
+        headers: { authorization: "Bearer " + session.access_token, "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "SkySource cloud request failed (" + response.status + ").");
+      return data;
+    },
+    syncNow: async () => { if (user) await syncAll(); },
+    refreshProject: async () => {
+      if (!user) throw new Error("Sign in to refresh your cloud workspace.");
+      const remote = await pullProjects(user.id);
+      window.SkySourceStudio.applyCloudProjects(user.id, remote);
+      await syncAll();
+    },
+  };
+
   window.addEventListener("skysource:changed",()=>{
     if(!user)return;
     clearTimeout(timer);
