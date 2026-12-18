@@ -303,6 +303,26 @@
     return result;
   }
 
+
+  async function cancelCloudTask() {
+    if (!state.taskId) {
+      await resumeTask();
+      if (!state.taskId) {
+        notify("There is no active cloud agent task.");
+        return;
+      }
+    }
+    try {
+      await invoke("agent/cancel", { taskId: state.taskId });
+      stopTaskPolling();
+      state.taskId = null;
+      setRuntimeStatus("Cloud agent cancelled");
+      notify("Cloud agent task cancelled.");
+    } catch (e) {
+      notify(e.message || "Could not cancel cloud agent task.");
+    }
+  }
+
   function appendTerminal(value) {
     if (!$("terminalOutput") || !value) return;
     $("terminalOutput").textContent += value;
@@ -462,6 +482,7 @@
   if ($("removeCloudKey")) $("removeCloudKey").addEventListener("click", removeCloudKey);
   if ($("terminalStart")) $("terminalStart").addEventListener("click", () => startTerminal(0));
   if ($("terminalStop")) $("terminalStop").addEventListener("click", stopTerminal);
+  if ($("cancelCloudTask")) $("cancelCloudTask").addEventListener("click", cancelCloudTask);
   if ($("terminalForm")) $("terminalForm").addEventListener("submit", sendTerminalInput);
   if ($("browserGo")) $("browserGo").addEventListener("click", () => browserAction("open", { url: $("browserUrl").value.trim() }));
   if ($("browserScreenshot")) $("browserScreenshot").addEventListener("click", () => browserAction("screenshot", {}));
