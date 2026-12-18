@@ -39,10 +39,22 @@
       <div class="model-row"><span>ENGINE</span><select id="modelSelect" aria-label="AI model"><option value="openrouter/free">OpenRouter · Free model router</option><option value="deepseek/deepseek-chat">DeepSeek Chat</option><option value="google/gemini-2.5-flash">Gemini 2.5 Flash</option><option value="openai/gpt-4.1-mini">GPT-4.1 mini</option><option value="custom">Custom model</option></select><span id="keyStatus" class="key-status">Connect a model in settings</span></div>
     </section>
     <section class="studio">
-      <div class="studio-tabs"><button class="tab active" data-tab="preview">Preview</button><button class="tab" data-tab="code">Code <span id="fileCount">0</span></button><div class="tab-spacer"></div><button id="refreshPreview" class="icon-button" aria-label="Refresh preview">↻</button><button id="openPreview" class="icon-button" aria-label="Open preview in new tab">↗</button></div>
+      <div class="studio-tabs"><button class="tab active" data-tab="preview">Preview</button><button class="tab" data-tab="code">Code <span id="fileCount">0</span></button><button class="tab" data-tab="terminal">Terminal</button><button class="tab" data-tab="browser">Browser</button><div class="tab-spacer"></div><button id="refreshPreview" class="icon-button" aria-label="Refresh preview">↻</button><button id="openPreview" class="icon-button" aria-label="Open preview in new tab">↗</button></div>
       <div id="previewPane" class="preview-pane"><div class="preview-toolbar"><span class="traffic"><i></i><i></i><i></i></span><span id="previewLabel">Your preview will appear here</span><span class="preview-size">LIVE</span></div><iframe id="preview" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" srcdoc="<!doctype html><html lang='en'><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='font:14px system-ui;color:#8b93a3;background:#10151d;display:grid;place-items:center;min-height:90vh;margin:0'><main style='text-align:center'><div style='font-size:36px'>✳</div><h2 style='color:#e8edf5'>Your creation starts here</h2><p>Ask SkySource to build something.</p></main></body></html>"></iframe></div>
       <div id="codePane" class="code-pane hidden"><div class="file-rail"><div class="rail-head">FILES <button id="addFile" class="icon-button" aria-label="Add file">＋</button></div><div id="fileList"></div></div><div class="editor-wrap"><div class="editor-head"><span id="activeFile">No file selected</span><button id="downloadFile" class="quiet-button">Download</button></div><textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Select a file to edit its code…" aria-label="Code editor"></textarea><div class="editor-foot"><span id="editorLanguage">Plain text</span><span id="saveStatus">Saved locally</span></div></div></div>
-      <div class="studio-foot"><span id="runtimeStatus"><i></i> Ready</span><span>Sign in to sync agents and files across devices</span></div>
+      <div id="terminalPane" class="terminal-pane hidden">
+        <div class="terminal-toolbar"><span id="terminalStatus">Cloud computer not connected</span><button id="terminalStart" class="quiet-button">Start terminal</button><button id="terminalStop" class="quiet-button">Stop</button></div>
+        <pre id="terminalOutput" class="terminal-output" aria-live="polite">Connect a Railway computer in Settings to open a persistent cloud terminal.</pre>
+        <form id="terminalForm" class="terminal-form"><span>›</span><input id="terminalInput" autocomplete="off" spellcheck="false" placeholder="Type a command or input…"><button type="submit">Send</button></form>
+      </div>
+      <div id="browserPane" class="browser-pane hidden">
+        <div class="browser-toolbar"><input id="browserUrl" value="https://example.com" aria-label="Browser URL"><button id="browserGo" class="quiet-button">Open</button><button id="browserScreenshot" class="quiet-button">Screenshot</button></div>
+        <div class="browser-actions"><select id="browserActionSelect"><option value="snapshot">Read page</option><option value="click">Click selector</option><option value="fill">Fill selector</option><option value="press">Press key</option></select><input id="browserSelector" placeholder="CSS selector"><input id="browserText" placeholder="Text or key"><button id="browserApply" class="quiet-button">Run</button></div>
+        <div id="browserStatus" class="browser-status">Connect a cloud computer to control a headless browser.</div>
+        <img id="browserImage" class="browser-image hidden" alt="Cloud browser screenshot">
+        <pre id="browserTextOutput" class="browser-text-output"></pre>
+      </div>
+      <div class="studio-foot"><span id="runtimeStatus"><i></i> Browser runtime</span><span>Sign in and connect a cloud computer for terminal and browser control</span></div>
     </section>
   </section>
 </main>
@@ -56,9 +68,23 @@
 <label>API endpoint<input id="endpoint" value="https://openrouter.ai/api/v1" autocomplete="url"></label>
 <label>Model<input id="modelInput" value="openrouter/free" autocomplete="off"></label>
 <label>API key<input id="apiKey" type="password" placeholder="Paste your provider API key" autocomplete="off"></label>
-<p class="security-note"><b>Your key stays in this browser session.</b> SkySource sends it directly to the provider you select. It is not uploaded to SkySource servers or saved in project files. Providers may charge for usage; check their pricing. A free model still requires a provider account/key and may have limits.</p>
-<div class="modal-actions"><button id="clearKey" class="quiet-button">Clear key</button><button id="saveSettings" class="primary-button">Save connection</button></div>
+<p class="security-note"><b>Default: browser-only key.</b> Your key stays in this browser session and is sent directly to the provider. To let a cloud agent keep working after you close the site, you can explicitly save it encrypted to your account below. The key is never placed inside the Linux sandbox. Providers may charge for usage; free models still have provider limits.</p>
+<label class="cloud-key-option"><input id="cloudKeySave" type="checkbox"> Save this key encrypted to my account for background agents</label>
+<div id="cloudKeyStatus" class="cloud-key-status">No cloud model key status loaded.</div>
+<div class="cloud-compute-card">
+  <div class="cloud-card-title">ISOLATED CLOUD COMPUTER</div>
+  <p>Connect your own Railway account. SkySource creates an isolated Linux sandbox in the project you choose. It uses that account's available free credits and stops when its free capacity is exhausted. SkySource has no paid fallback.</p>
+  <div class="cloud-connect-row"><button id="railwayConnect" class="primary-button">Connect Railway</button><span id="railwayStatus">Not connected</span></div>
+  <div id="railwayProjectPicker" class="hidden">
+    <label>Railway project<select id="railwayProjectSelect"><option value="">Choose a project</option></select></label>
+    <label>Environment<select id="railwayEnvironmentSelect"><option value="">Choose an environment</option></select></label>
+    <button id="railwaySaveSelection" class="quiet-button">Use this project</button>
+  </div>
+  <button id="railwayDisconnect" class="quiet-button hidden">Disconnect Railway</button>
+  <p class="cloud-small-note">Choose a project you control. Sandboxes use isolated networking and do not receive your Railway tokens or AI provider keys.</p>
+</div>
+<div class="modal-actions"><button id="clearKey" class="quiet-button">Clear session key</button><button id="removeCloudKey" class="quiet-button">Remove saved key</button><button id="saveSettings" class="primary-button">Save settings</button></div>
 </div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script><script src="./app.js"></script><script src="./cloud-auth.js"></script><script>if("serviceWorker" in navigator && location.protocol==="https:"){navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});}</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script><script src="./app.js"></script><script src="./cloud-auth.js"></script><script src="./runtime.js"></script><script>if("serviceWorker" in navigator && location.protocol==="https:"){navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{});}</script>
 </body></html>
