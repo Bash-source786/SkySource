@@ -83,9 +83,21 @@ These are on the same host as the application. They survive container restarts a
 
 By default, SkySource binds only to `127.0.0.1` on the host. This is intentional: the agent can execute shell commands and control browser sessions, so it must not be exposed to the public internet without authentication and HTTPS.
 
-For private remote access, use a trusted private VPN/tunnel such as Tailscale and keep the host firewall enabled. If you deliberately expose it publicly, first set a long random `SKYSOURCE_ACCESS_TOKEN`, put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
+For private remote access without opening a public port:
 
-On iPhone, open the HTTPS address in Safari and choose Share → Add to Home Screen.
+1. Install Tailscale on the host machine and your iPhone, then sign both into the same tailnet.
+2. On the host, run:
+
+   ```bash
+   tailscale serve --bg 8000
+   ```
+
+3. Tailscale prints a private HTTPS address for the host. Open that address in Safari on your iPhone while Tailscale is connected.
+4. Choose Share → Add to Home Screen to install SkySource as an app.
+
+Tailscale Serve makes the local web app available only to devices/users allowed by your tailnet; it does not make SkySource a public website. It proxies to the loopback-bound app and supplies HTTPS. See the [official Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve).
+
+If you deliberately expose SkySource publicly by another method, first set a long random `SKYSOURCE_ACCESS_TOKEN`, put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
 
 ## Environment variables
 
