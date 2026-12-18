@@ -51,6 +51,11 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn("agentNameInput", self.parser.ids)
         self.assertIn("agentInstructionsInput", self.parser.ids)
         self.assertIn("agentMemoryInput", self.parser.ids)
+        for element_id in ("terminalPane", "terminalOutput", "browserPane", "browserImage",
+                           "railwayConnect", "railwayProjectSelect", "railwayEnvironmentSelect",
+                           "cloudKeySave", "removeCloudKey", "terminalStart", "terminalStop",
+                           "cancelCloudTask", "browserGo", "browserApply", "browserScreenshot"):
+            self.assertIn(element_id, self.parser.ids)
         self.assertNotIn("accountModal", self.parser.iframe_ids)
         self.assertNotIn("accountOpen", self.parser.iframe_ids)
 
@@ -63,7 +68,9 @@ class StudioMarkupTests(unittest.TestCase):
         sources = [src for src, _ in self.parser.script_sources]
         self.assertEqual(sources.count("./app.js"), 1)
         self.assertEqual(sources.count("./cloud-auth.js"), 1)
+        self.assertEqual(sources.count("./runtime.js"), 1)
         self.assertLess(sources.index("./app.js"), sources.index("./cloud-auth.js"))
+        self.assertLess(sources.index("./cloud-auth.js"), sources.index("./runtime.js"))
         self.assertFalse(next(in_iframe for src, in_iframe in self.parser.script_sources if src == "./cloud-auth.js"))
 
     def test_ids_are_unique(self):
