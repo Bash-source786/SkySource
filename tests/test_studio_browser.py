@@ -111,11 +111,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#agentNameInput").fill("Research Engineer")
             page.locator("#agentInstructionsInput").fill("Plan carefully, write maintainable code and verify changes.")
             page.locator("#saveSettings").click()
-            page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
+            page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer')", timeout=10000)
             self.assertEqual(page.locator("#projectName").inner_text(), "Research Engineer")
 
             page.locator("#newProject").click()
-            page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
+            page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Mobile agent')", timeout=10000)
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
 
             page.reload(wait_until="domcontentloaded")
@@ -123,13 +123,14 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
             self.assertIn("Research Engineer", page.locator("#projectList").inner_text())
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
-            page.get_by_role("button", name="▦  Research Engineer").click()
+            page.locator("#projectList .project-item").filter(has_text="Research Engineer").click()
             page.locator("#settingsTop").click()
             self.assertEqual(page.locator("#agentInstructionsInput").input_value(),
                              "Plan carefully, write maintainable code and verify changes.")
             page.close()
 
-            mobile = context.new_page(viewport={"width": 390, "height": 844})
+            mobile = context.new_page()
+            mobile.set_viewport_size({"width": 390, "height": 844})
             mobile.route(
                 "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
                 lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
