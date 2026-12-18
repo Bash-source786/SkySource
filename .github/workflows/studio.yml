@@ -39,7 +39,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
             sleep 1
           done
-          python tests/test_studio_browser.py -v
+          SKYSOURCE_BROWSER_TESTS=1 python tests/test_studio_browser.py -v
       - name: Check required UI elements
         run: |
           python - <<'PY'
