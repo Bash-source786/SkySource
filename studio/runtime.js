@@ -469,6 +469,8 @@
   if ($("browserUrl")) $("browserUrl").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); browserAction("open", { url: $("browserUrl").value.trim() }); } });
 
   window.addEventListener("skysource:auth", () => refreshSettings());
+  window.addEventListener("skysource:project", () => { stopTaskPolling(); state.taskId = null; resumeTask(); refreshTerminal(); });
+  if ($("provider")) $("provider").addEventListener("change", renderCloudKeyStatus);
   window.addEventListener("skysource:changed", () => {
     if (cloud() && cloud().getUser()) {
       clearTimeout(state.resumeTimer);
