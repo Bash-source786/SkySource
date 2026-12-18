@@ -41,3 +41,5 @@ jobs:
           echo "$response" | grep -q '"workerScheduled":true'
           echo "$response" | grep -q '"vaultReady":true'
           echo "$response" | grep -q '"taskStateReady":true'
+          echo "$response" | grep -q '"generatedIdsReady":true'
+          echo "$response" | grep -q '"serverOnlyReady":true'
