@@ -263,8 +263,8 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
         history=[{"role":"system","content":SYSTEM+agent_context+memory_context}]
         history += [{"role":r["role"],"content":r["content"]} for r in reversed(rows)]
         await event(pid,"task_started",{"prompt":prompt},tid)
-        base=setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")).rstrip("/")
-        model=model_override or setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
+        base=setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")).rstrip("/")
+        model=model_override or setting("model",os.getenv("MODEL_NAME","qwen3:4b"))
         key=setting("api_key",os.getenv("MODEL_API_KEY",""))
         if not key and ("ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base):
             key="ollama"
@@ -333,7 +333,6 @@ async def get_file(pid:str,path:str):
 @app.put("/api/file/{pid}")
 async def put_file(pid:str,body:dict):
     p=safe_path(pid,body["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
-    if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
     await event(pid,"file_changed",{"path":body["path"]})
     return {"saved":True}
 @app.on_event("startup")
