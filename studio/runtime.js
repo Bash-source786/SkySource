@@ -228,6 +228,7 @@
       (result.events || []).forEach((event) => {
         const payload = event.payload || {};
         if (event.event_type === "runtime_starting") setRuntimeStatus("Provisioning isolated Linux computer");
+        else if (event.event_type === "waiting_capacity") setRuntimeStatus("Waiting for a free Railway computer");
         else if (event.event_type === "runtime_waking") setRuntimeStatus("Waking cloud computer");
         else if (event.event_type === "assistant_progress") setRuntimeStatus(String(payload.text || "Agent is working").slice(0, 100));
         else if (event.event_type === "tool_started") setRuntimeStatus("Running " + String(payload.name || "agent tool"));
