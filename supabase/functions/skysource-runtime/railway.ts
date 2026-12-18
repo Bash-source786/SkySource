@@ -316,6 +316,13 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       // Old project access may have been revoked; its sandbox expires on its own idle timeout.
     }
   }
+  const active = await db().unsafe(
+    "select count(*)::int as count from public.skysource_agent_runtimes where owner_id=$1 and environment_id=$2 and agent_id<>$3 and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '4 minutes'",
+    [ownerId, access.environmentId, agentId],
+  );
+  if (Number(active[0]?.count || 0) >= 8) {
+    throw new Error("This Railway environment already has eight active SkySource computers. Finish or close one agent before starting another.");
+  }
   const reservation = await db().begin(async (tx) => {
     await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", [ownerId + ":" + agentId]);
     const current = await tx.unsafe(
@@ -346,13 +353,11 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
     }
     const input: Record<string, any> = {
       environmentId: access.environmentId,
-      destroyAfterIdleMinutes: 10,
-      sleepAfterIdleMinutes: 5,
+      idleTimeoutMinutes: 5,
       resources: { cpu: 2, memoryGB: 2 },
       networkIsolation: "ISOLATED",
-      name: "skysource-" + agentId.replaceAll("-", "").slice(0, 10),
     };
-    if (template) input.template = template;
+    if (checkpointName && template) input.checkpointName = checkpointName;
     const result = await railwayGraphQL(access.accessToken,
       "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
       { input });
@@ -485,23 +490,36 @@ export async function disconnectRailway(ownerId: string) {
   try { access = await getRailwayAccess(ownerId); } catch {}
   if (access) {
     const rows = await db().unsafe(
-      "select id,sandbox_id,environment_id from public.skysource_agent_runtimes where owner_id=$1 and sandbox_id is not null",
+      "select id,agent_id,sandbox_id,environment_id,checkpoint_name from public.skysource_agent_runtimes where owner_id=$1",
       [ownerId],
     );
     for (const row of rows) {
       try {
-        const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: String(row.environment_id) });
-        await sandbox.destroy();
+        if (row.sandbox_id) {
+          const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: String(row.environment_id) });
+          await sandbox.destroy();
+        }
       } catch {
         // The sandbox may already have expired or been removed by Railway.
       }
     }
-    try {
-      const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: access.environmentId });
-      for (const checkpoint of checkpoints.filter((item) => item.key.startsWith("skysource-agent-"))) {
-        await Sandbox.deleteCheckpoint(checkpoint.id, { token: access.accessToken, environmentId: access.environmentId }).catch(() => {});
+    const checkpointsByEnvironment = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (!row.checkpoint_name) continue;
+      const environmentId = String(row.environment_id);
+      if (!checkpointsByEnvironment.has(environmentId)) checkpointsByEnvironment.set(environmentId, new Set());
+      checkpointsByEnvironment.get(environmentId)!.add(String(row.checkpoint_name));
+    }
+    for (const [environmentId, ownedNames] of checkpointsByEnvironment) {
+      try {
+        const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId });
+        for (const checkpoint of checkpoints.filter((item) => ownedNames.has(item.key))) {
+          await Sandbox.deleteCheckpoint(checkpoint.id, { token: access.accessToken, environmentId }).catch(() => {});
+        }
+      } catch {
+        // A previously selected project may no longer be shared with this app.
       }
-    } catch {}
+    }
   }
   await db().unsafe("update public.skysource_tasks set status='failed',error='Railway connection removed',lease_until=null,updated_at=now() where owner_id=$1 and status in ('queued','running')", [ownerId]);
   await db().unsafe("delete from public.skysource_agent_runtimes where owner_id=$1", [ownerId]);
