@@ -5,19 +5,75 @@ const RAILWAY_GRAPHQL = "https://backboard.railway.com/graphql/v2";
 const RAILWAY_OAUTH = "https://backboard.railway.com/oauth";
 const APP_ORIGIN = "https://skysource-studio-live.onrender.com";
 
-function oauthConfig() {
-  const clientId = Deno.env.get("RAILWAY_OAUTH_CLIENT_ID");
-  const clientSecret = Deno.env.get("RAILWAY_OAUTH_CLIENT_SECRET");
-  if (!clientId || !clientSecret) {
-    throw new Error("Railway OAuth is not configured yet. Add RAILWAY_OAUTH_CLIENT_ID and RAILWAY_OAUTH_CLIENT_SECRET to the Supabase Edge Function secrets.");
-  }
+async function oauthConfig() {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   if (!supabaseUrl) throw new Error("SUPABASE_URL is unavailable.");
-  return { clientId, clientSecret, redirectUri: supabaseUrl + "/functions/v1/skysource-runtime/railway/callback" };
+  const redirectUri = supabaseUrl + "/functions/v1/skysource-runtime/railway/callback";
+  const envClientId = Deno.env.get("RAILWAY_OAUTH_CLIENT_ID");
+  const envClientSecret = Deno.env.get("RAILWAY_OAUTH_CLIENT_SECRET");
+  if (envClientId && envClientSecret) return { clientId: envClientId, clientSecret: envClientSecret, redirectUri };
+
+  return await db().begin(async (tx) => {
+    await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", ["skysource-railway-oauth-registration"]);
+    const rows = await tx.unsafe(
+      "select name,decrypted_secret from vault.decrypted_secrets where name in ('skysource_railway_oauth_client_id','skysource_railway_oauth_client_secret')",
+    );
+    const saved = new Map(rows.map((row: any) => [String(row.name), String(row.decrypted_secret)]));
+    const clientId = saved.get("skysource_railway_oauth_client_id");
+    const clientSecret = saved.get("skysource_railway_oauth_client_secret");
+    if (clientId && clientSecret) return { clientId, clientSecret, redirectUri };
+
+    const response = await fetch("https://backboard.railway.com/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        client_name: "SkySource",
+        client_uri: APP_ORIGIN,
+        logo_uri: APP_ORIGIN + "/skysource-mark.svg",
+        application_type: "web",
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "client_secret_basic",
+        scope: "openid email profile offline_access project:member",
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const registration = await response.json().catch(() => ({}));
+    if (!response.ok || !registration.client_id || !registration.client_secret) {
+      const detail = String(registration.error_description || registration.error || registration.message || "Railway did not return confidential client credentials.");
+      throw new Error("Could not register the SkySource Railway OAuth client (" + response.status + "): " + detail.slice(0, 240));
+    }
+    await tx.unsafe("select vault.create_secret($1,$2,$3)", [
+      String(registration.client_id),
+      "skysource_railway_oauth_client_id",
+      "SkySource Railway OAuth client ID (dynamic registration)",
+    ]);
+    await tx.unsafe("select vault.create_secret($1,$2,$3)", [
+      String(registration.client_secret),
+      "skysource_railway_oauth_client_secret",
+      "SkySource Railway OAuth client secret (dynamic registration)",
+    ]);
+    if (registration.registration_access_token) {
+      await tx.unsafe("select vault.create_secret($1,$2,$3)", [
+        String(registration.registration_access_token),
+        "skysource_railway_oauth_registration_token",
+        "SkySource Railway OAuth dynamic client registration management token",
+      ]);
+    }
+    if (registration.registration_client_uri) {
+      await tx.unsafe("select vault.create_secret($1,$2,$3)", [
+        String(registration.registration_client_uri),
+        "skysource_railway_oauth_registration_uri",
+        "SkySource Railway OAuth dynamic client registration management URI",
+      ]);
+    }
+    return { clientId: String(registration.client_id), clientSecret: String(registration.client_secret), redirectUri };
+  });
 }
 
 async function tokenRequest(body: Record<string, string>) {
-  const config = oauthConfig();
+  const config = await oauthConfig();
   const response = await fetch(RAILWAY_OAUTH + "/token", {
     method: "POST",
     headers: {
