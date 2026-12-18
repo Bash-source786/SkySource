@@ -1,12 +1,47 @@
 services:
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull \"$$OLLAMA_MODEL\""]
+    restart: "no"
+
   skysource:
     build: .
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
+      - "127.0.0.1:${PORT:-8000}:8000"
     environment:
       DATA_DIR: /app/data
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-http://ollama:11434/v1}
+      MODEL_NAME: ${MODEL_NAME:-qwen3:4b}
+      MODEL_API_KEY: ${MODEL_API_KEY:-ollama}
+      AUTO_APPROVE: ${AUTO_APPROVE:-false}
+      SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+
+volumes:
+  ollama_models:

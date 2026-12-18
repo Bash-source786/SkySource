@@ -80,7 +80,7 @@ async def event(pid, typ, data, task_id=None):
         try: await ws.send_json(payload)
         except Exception: SOCKETS[pid].discard(ws)
 
-class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None
+class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None; model:str|None=None
 class AgentIn(BaseModel): project_id:str="default"; name:str; instructions:str
 class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
@@ -91,7 +91,8 @@ class BrowserNavigateIn(BaseModel): url:str
 @app.get("/",response_class=HTMLResponse)
 async def home(): return FileResponse(ROOT/"static/index.html")
 @app.get("/api/health")
-async def health(): return {"ok":True,"name":"SkySource","version":"0.1.0"}
+async def health():
+    return {"ok":True,"name":"SkySource","version":"0.2.0","runtime":"single-host","model_provider":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1"))}
 @app.get("/api/projects")
 async def projects():
     with db() as c: rows=c.execute("SELECT * FROM projects ORDER BY created").fetchall()
@@ -122,7 +123,7 @@ async def get_memories(pid:str,aid:str):
     return [dict(x) for x in rows]
 @app.get("/api/settings")
 async def get_settings():
-    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")),"model":setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
 @app.put("/api/settings")
 async def put_settings(x:SettingsIn):
     for k,v in x.model_dump(exclude_none=True).items(): save_setting(k,str(v).lower() if isinstance(v,bool) else v)
@@ -154,7 +155,7 @@ async def chat(x:ChatIn):
     with db() as c:
         c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now()))
         c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
-    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message))
+    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
@@ -250,7 +251,7 @@ async def call_tool(pid,tid,aid,name,args):
         return f"Exit code: {proc.returncode}\n{result}"
     return "Unknown tool"
 
-async def run_agent(tid,pid,aid,prompt):
+async def run_agent(tid,pid,aid,prompt,model_override=None):
     try:
         with db() as c:
             c.execute("UPDATE tasks SET status='running',updated=? WHERE id=?",(now(),tid))
@@ -262,10 +263,12 @@ async def run_agent(tid,pid,aid,prompt):
         history=[{"role":"system","content":SYSTEM+agent_context+memory_context}]
         history += [{"role":r["role"],"content":r["content"]} for r in reversed(rows)]
         await event(pid,"task_started",{"prompt":prompt},tid)
-        base=setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")).rstrip("/")
-        model=setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
+        base=setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")).rstrip("/")
+        model=model_override or setting("model",os.getenv("MODEL_NAME","qwen3:4b"))
         key=setting("api_key",os.getenv("MODEL_API_KEY",""))
-        if not key: raise RuntimeError("Add a model API key in Settings before starting an agent.")
+        if not key and ("ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base):
+            key="ollama"
+        if not key: raise RuntimeError("No API key is configured. Use the bundled local Ollama model for free inference, or add a key for an optional hosted provider.")
         async with httpx.AsyncClient(timeout=180) as client:
             for turn in range(24):
                 response=await client.post(base+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json={"model":model,"messages":history,"tools":TOOLS,"tool_choice":"auto"})
