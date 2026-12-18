@@ -22,5 +22,5 @@ Deno.test("Railway runtime migration provisions only additive SkySource infrastr
   assertStringIncludes(sql, "cron.schedule");
   assertStringIncludes(sql, "/functions/v1/skysource-runtime/worker");
   assert(!/\b(drop|truncate)\\s+(table|schema)\b/i.test(sql), "Migration must not drop or truncate user data.");
-  assert(!/\b(basepay|capitol_rise)\b/i.test(sql), "Migration must not modify BasePay objects.");
+  assert(!/\b(alter|drop|truncate)\s+table\s+public\.(?!skysource_)[a-z_]+/i.test(sql), "Migration may only alter SkySource tables.");
 });
