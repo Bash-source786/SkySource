@@ -95,6 +95,7 @@ export async function authenticate(req: Request): Promise<{ id: string; email?: 
   if (!url || !publishable) throw new Error("Supabase Auth is not configured for this function.");
   const response = await fetch(`${url}/auth/v1/user`, {
     headers: { apikey: publishable, authorization: `Bearer ${token}` },
+    redirect: "error",
   });
   if (!response.ok) throw new Response(JSON.stringify({ error: "Your sign-in has expired. Please sign in again." }), { status: 401 });
   const user = await response.json();
