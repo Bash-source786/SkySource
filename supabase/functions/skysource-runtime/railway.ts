@@ -1,0 +1,389 @@
+import { Sandbox } from "npm:railway@3.22.0";
+import { db, decryptJson, encryptJson, randomToken } from "./db.ts";
+
+const RAILWAY_GRAPHQL = "https://backboard.railway.com/graphql/v2";
+const RAILWAY_OAUTH = "https://backboard.railway.com/oauth";
+const APP_ORIGIN = "https://skysource-studio-live.onrender.com";
+
+function oauthConfig() {
+  const clientId = Deno.env.get("RAILWAY_OAUTH_CLIENT_ID");
+  const clientSecret = Deno.env.get("RAILWAY_OAUTH_CLIENT_SECRET");
+  if (!clientId || !clientSecret) {
+    throw new Error("Railway OAuth is not configured yet. Add RAILWAY_OAUTH_CLIENT_ID and RAILWAY_OAUTH_CLIENT_SECRET to the Supabase Edge Function secrets.");
+  }
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  if (!supabaseUrl) throw new Error("SUPABASE_URL is unavailable.");
+  return { clientId, clientSecret, redirectUri: supabaseUrl + "/functions/v1/skysource-runtime/railway/callback" };
+}
+
+async function tokenRequest(body: Record<string, string>) {
+  const config = oauthConfig();
+  const response = await fetch(RAILWAY_OAUTH + "/token", {
+    method: "POST",
+    headers: {
+      authorization: "Basic " + btoa(config.clientId + ":" + config.clientSecret),
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) {
+    throw new Error("Railway token exchange failed (" + response.status + "): " + String(data.error_description || data.error || "unknown error").slice(0, 180));
+  }
+  return data;
+}
+
+async function railwayGraphQL(accessToken: string, query: string, variables?: Record<string, unknown>) {
+  const response = await fetch(RAILWAY_GRAPHQL, {
+    method: "POST",
+    headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.errors?.length) {
+    const message = data.errors?.map((e: { message?: string }) => e.message).join("; ") || "Railway API returned " + response.status;
+    throw new Error(message.slice(0, 400));
+  }
+  return data.data;
+}
+
+export async function startRailwayOAuth(ownerId: string) {
+  const config = oauthConfig();
+  const state = randomToken(32);
+  const verifier = randomToken(48);
+  const challengeBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(challengeBytes)))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+  const stateHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await db().unsafe("delete from public.skysource_oauth_states where expires_at < now()");
+  await db().unsafe(
+    "insert into public.skysource_oauth_states(owner_id,state_hash,code_verifier,return_origin,expires_at) values($1,$2,$3,$4,now()+interval '10 minutes')",
+    [ownerId, stateHash, verifier, APP_ORIGIN],
+  );
+  const url = new URL(RAILWAY_OAUTH + "/auth");
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", config.clientId);
+  url.searchParams.set("redirect_uri", config.redirectUri);
+  url.searchParams.set("scope", "openid email profile offline_access project:member");
+  url.searchParams.set("state", state);
+  url.searchParams.set("code_challenge", challenge);
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("prompt", "consent");
+  return { authorizationUrl: url.toString(), redirectUri: config.redirectUri };
+}
+
+export async function completeRailwayOAuth(url: URL): Promise<Response> {
+  const state = url.searchParams.get("state") || "";
+  const code = url.searchParams.get("code") || "";
+  const error = url.searchParams.get("error");
+  const fail = (reason: string) => Response.redirect(APP_ORIGIN + "/?railway=error&reason=" + encodeURIComponent(reason.slice(0, 140)), 302);
+  if (error) return fail(url.searchParams.get("error_description") || error);
+  if (!state || !code) return fail("The Railway authorization response was incomplete.");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+  const stateHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const states = await db().unsafe(
+    "select id,owner_id,code_verifier,return_origin from public.skysource_oauth_states where state_hash=$1 and expires_at > now() limit 1",
+    [stateHash],
+  );
+  if (!states.length) return fail("This connection request expired. Start again from SkySource.");
+  const stateRow = states[0];
+  await db().unsafe("delete from public.skysource_oauth_states where id=$1", [stateRow.id]);
+  try {
+    const config = oauthConfig();
+    const tokens = await tokenRequest({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: config.redirectUri,
+      code_verifier: String(stateRow.code_verifier),
+    });
+    if (!tokens.refresh_token) throw new Error("Railway did not issue a refresh token. Reconnect and approve offline access.");
+    const profileResponse = await fetch(RAILWAY_OAUTH + "/me", {
+      headers: { authorization: "Bearer " + tokens.access_token },
+    });
+    const profile = await profileResponse.json().catch(() => ({}));
+    if (!profileResponse.ok || !profile.sub) throw new Error("Could not verify the Railway account.");
+    const credential = {
+      access_token: String(tokens.access_token),
+      refresh_token: String(tokens.refresh_token),
+      expires_at: Date.now() + Number(tokens.expires_in || 3600) * 1000,
+      scope: String(tokens.scope || ""),
+      token_type: String(tokens.token_type || "Bearer"),
+    };
+    const ciphertext = await encryptJson(credential);
+    const rows = await db().unsafe(
+      "insert into public.skysource_provider_credentials (owner_id,provider,label,ciphertext,encryption_key_version,masked_hint) values($1,'railway','oauth',$2,'v1',$3) on conflict(owner_id,provider,label) do update set ciphertext=excluded.ciphertext,encryption_key_version='v1',masked_hint=excluded.masked_hint,updated_at=now() returning id",
+      [stateRow.owner_id, ciphertext, String(profile.email || "Connected").slice(0, 120)],
+    );
+    await db().unsafe(
+      "insert into public.skysource_railway_connections (owner_id,credential_id,railway_user_id,railway_email,scopes,status,connected_at,updated_at) values($1,$2,$3,$4,$5,'connected',now(),now()) on conflict(owner_id) do update set credential_id=excluded.credential_id,railway_user_id=excluded.railway_user_id,railway_email=excluded.railway_email,scopes=excluded.scopes,status='connected',connected_at=now(),updated_at=now()",
+      [stateRow.owner_id, rows[0].id, String(profile.sub), profile.email || null, String(tokens.scope || "").split(" ").filter(Boolean)],
+    );
+    return Response.redirect(String(stateRow.return_origin || APP_ORIGIN) + "/?railway=connected", 302);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Railway connection failed.");
+  }
+}
+
+async function storedCredential(ownerId: string) {
+  const rows = await db().unsafe(
+    "select id,ciphertext from public.skysource_provider_credentials where owner_id=$1 and provider='railway' and label='oauth' limit 1",
+    [ownerId],
+  );
+  if (!rows.length) throw new Error("Connect a Railway account before starting a cloud computer.");
+  return { id: String(rows[0].id), data: await decryptJson<Record<string, unknown>>(String(rows[0].ciphertext)) };
+}
+
+async function refreshCredential(ownerId: string, stored: { id: string; data: Record<string, unknown> }) {
+  const refresh = String(stored.data.refresh_token || "");
+  if (!refresh) throw new Error("Railway authorization expired. Reconnect your Railway account.");
+  const refreshed = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
+  const next = {
+    access_token: String(refreshed.access_token),
+    refresh_token: String(refreshed.refresh_token || refresh),
+    expires_at: Date.now() + Number(refreshed.expires_in || 3600) * 1000,
+    scope: String(refreshed.scope || stored.data.scope || ""),
+    token_type: String(refreshed.token_type || "Bearer"),
+  };
+  const ciphertext = await encryptJson(next);
+  await db().unsafe(
+    "update public.skysource_provider_credentials set ciphertext=$1,encryption_key_version='v1',updated_at=now() where id=$2 and owner_id=$3",
+    [ciphertext, stored.id, ownerId],
+  );
+  stored.data = next;
+  return next;
+}
+
+export async function getRailwayAccess(ownerId: string): Promise<{ accessToken: string; environmentId: string; projectId: string }> {
+  const connectionRows = await db().unsafe(
+    "select project_id,environment_id,status from public.skysource_railway_connections where owner_id=$1 limit 1",
+    [ownerId],
+  );
+  if (!connectionRows.length || connectionRows[0].status !== "connected") throw new Error("Connect a Railway account and select a project and environment.");
+  const connection = connectionRows[0];
+  if (!connection.project_id || !connection.environment_id) throw new Error("Choose the Railway project and environment SkySource should use.");
+  const stored = await storedCredential(ownerId);
+  let tokens = stored.data;
+  if (Number(tokens.expires_at || 0) < Date.now() + 120_000) tokens = await refreshCredential(ownerId, stored);
+  return { accessToken: String(tokens.access_token), environmentId: String(connection.environment_id), projectId: String(connection.project_id) };
+}
+
+export async function railwayConnection(ownerId: string) {
+  const rows = await db().unsafe(
+    "select railway_email,project_id,project_name,environment_id,environment_name,status,connected_at from public.skysource_railway_connections where owner_id=$1 limit 1",
+    [ownerId],
+  );
+  return rows[0] || null;
+}
+
+export async function listRailwayProjects(ownerId: string) {
+  const stored = await storedCredential(ownerId);
+  let tokens = stored.data;
+  if (Number(tokens.expires_at || 0) < Date.now() + 120_000) tokens = await refreshCredential(ownerId, stored);
+  const accessToken = String(tokens.access_token);
+  const data = await railwayGraphQL(accessToken, "query { externalWorkspaces { id name projects { id name } } }");
+  const projects: Array<Record<string, unknown>> = [];
+  for (const workspace of (data.externalWorkspaces || [])) {
+    for (const project of (workspace.projects || [])) {
+      let environments: Array<Record<string, unknown>> = [];
+      try {
+        const query = "query { project(id: " + JSON.stringify(project.id) + ") { id name environments { id name } } }";
+        const details = await railwayGraphQL(accessToken, query);
+        environments = details.project?.environments || [];
+      } catch {
+        environments = [];
+      }
+      projects.push({
+        id: String(project.id),
+        name: String(project.name),
+        workspaceId: String(workspace.id),
+        workspaceName: String(workspace.name),
+        environments: environments.map((env) => ({ id: String(env.id), name: String(env.name) })),
+      });
+    }
+  }
+  return projects;
+}
+
+export async function selectRailwayEnvironment(ownerId: string, projectId: string, environmentId: string) {
+  if (!projectId || !environmentId) throw new Error("Choose both a Railway project and environment.");
+  const projects = await listRailwayProjects(ownerId);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("That Railway project was not shared with SkySource. Reconnect and grant project access.");
+  const environment = (project.environments as Array<{ id: string; name: string }>).find((e) => e.id === environmentId);
+  if (!environment) throw new Error("That environment does not belong to the selected Railway project.");
+  await db().unsafe(
+    "update public.skysource_railway_connections set project_id=$1,project_name=$2,environment_id=$3,environment_name=$4,updated_at=now() where owner_id=$5",
+    [projectId, String(project.name), environmentId, environment.name, ownerId],
+  );
+  return { projectId, projectName: String(project.name), environmentId, environmentName: environment.name };
+}
+
+export async function createOrGetRuntime(ownerId: string, workspaceId: string, agentId: string) {
+  const access = await getRailwayAccess(ownerId);
+  const existing = await db().unsafe(
+    "select * from public.skysource_agent_runtimes where owner_id=$1 and agent_id=$2 limit 1",
+    [ownerId, agentId],
+  );
+  if (existing.length) {
+    const row = existing[0];
+    if (String(row.project_id) === access.projectId && String(row.environment_id) === access.environmentId && row.sandbox_id) {
+      try {
+        const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: access.environmentId });
+        await sandbox.refresh();
+        if (sandbox.status === "RUNNING" || sandbox.status === "SLEEPING" || sandbox.status === "CREATING") {
+          if (sandbox.status === "RUNNING") await sandbox.heartbeat();
+          await db().unsafe(
+            "update public.skysource_agent_runtimes set status=$1,region=$2,last_heartbeat_at=now(),updated_at=now() where id=$3 and owner_id=$4",
+            [String(sandbox.status).toLowerCase(), sandbox.region || null, row.id, ownerId],
+          );
+          return { ...row, status: String(sandbox.status).toLowerCase() };
+        }
+      } catch {
+        // Missing or expired sandboxes are recreated from the durable files in Supabase.
+      }
+    }
+  }
+  const reservation = await db().begin(async (tx) => {
+    await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", [ownerId + ":" + agentId]);
+    const current = await tx.unsafe(
+      "select * from public.skysource_agent_runtimes where owner_id=$1 and agent_id=$2 for update",
+      [ownerId, agentId],
+    );
+    if (current.length && current[0].status === "provisioning" && Date.now() - new Date(current[0].updated_at).getTime() < 240000) {
+      return { row: current[0], create: false };
+    }
+    const rows = await tx.unsafe(
+      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,status='provisioning',updated_at=now() returning *",
+      [ownerId, workspaceId, agentId, access.projectId, access.environmentId],
+    );
+    return { row: rows[0], create: true };
+  });
+  if (!reservation.create) return { ...reservation.row, status: "provisioning" };
+  try {
+    const result = await railwayGraphQL(access.accessToken,
+      "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
+      { input: { environmentId: access.environmentId, idleTimeoutMinutes: 5, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED" } });
+    const sandbox = result.sandboxCreate;
+    if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
+    const rows = await db().unsafe(
+      "update public.skysource_agent_runtimes set sandbox_id=$1,region=$2,status=$3,last_heartbeat_at=now(),updated_at=now() where id=$4 and owner_id=$5 returning *",
+      [String(sandbox.id), sandbox.region || null, String(sandbox.status || "CREATING").toLowerCase(), reservation.row.id, ownerId],
+    );
+    return rows[0];
+  } catch (error) {
+    await db().unsafe(
+      "update public.skysource_agent_runtimes set status='failed',updated_at=now() where id=$1 and owner_id=$2",
+      [reservation.row.id, ownerId],
+    );
+    throw error;
+  }
+}
+
+export async function runtimeSandbox(ownerId: string, runtimeId: string) {
+  const rows = await db().unsafe(
+    "select * from public.skysource_agent_runtimes where id=$1 and owner_id=$2 limit 1",
+    [runtimeId, ownerId],
+  );
+  if (!rows.length || !rows[0].sandbox_id) throw new Error("The cloud computer is not ready yet.");
+  const access = await getRailwayAccess(ownerId);
+  const sandbox = await Sandbox.connect(String(rows[0].sandbox_id), { token: access.accessToken, environmentId: String(rows[0].environment_id) });
+  await sandbox.refresh();
+  return { row: rows[0], sandbox, accessToken: access.accessToken };
+}
+
+export async function heartbeatRuntime(ownerId: string, runtimeId: string) {
+  const result = await runtimeSandbox(ownerId, runtimeId);
+  if (result.sandbox.status === "RUNNING") await result.sandbox.heartbeat();
+  await db().unsafe(
+    "update public.skysource_agent_runtimes set status=$1,last_heartbeat_at=now(),updated_at=now() where id=$2 and owner_id=$3",
+    [String(result.sandbox.status).toLowerCase(), result.row.id, ownerId],
+  );
+  return { status: String(result.sandbox.status).toLowerCase(), sandboxId: String(result.row.sandbox_id) };
+}
+
+export async function destroyRuntime(ownerId: string, runtimeId: string) {
+  const result = await runtimeSandbox(ownerId, runtimeId);
+  await result.sandbox.destroy();
+  await db().unsafe(
+    "update public.skysource_agent_runtimes set status='destroyed',updated_at=now() where id=$1 and owner_id=$2",
+    [result.row.id, ownerId],
+  );
+  return { status: "destroyed" };
+}
+
+async function shellSession(ownerId: string, runtimeId: string) {
+  const result = await runtimeSandbox(ownerId, runtimeId);
+  const response = await fetch("https://backboard.railway.com/api/v1/shell-sessions", {
+    method: "POST",
+    headers: { authorization: "Bearer " + result.accessToken, "content-type": "application/json" },
+    body: JSON.stringify({ environmentId: result.row.environment_id, instanceId: result.row.sandbox_id, kind: "sandbox", scope: "shell" }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.token || !data.baseUrl) throw new Error(String(data.error || data.message || "Could not connect to the cloud computer (" + response.status + ")."));
+  return { row: result.row, token: String(data.token), baseUrl: String(data.baseUrl) };
+}
+
+export async function shellStart(ownerId: string, runtimeId: string, command: string, cwd = "/workspace", stdin = false) {
+  if (!command || command.length > 16000) throw new Error("Terminal command must be between 1 and 16,000 characters.");
+  const session = await shellSession(ownerId, runtimeId);
+  const sessionName = "ss-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+  const response = await fetch(session.baseUrl + "/http/exec", {
+    method: "POST",
+    headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
+    body: JSON.stringify({ command, cwd, wait: false, stdin, sessionName, maxOutputBytes: 65536 }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 202) throw new Error(String(data.message || data.error || "Command could not start (" + response.status + ")."));
+  return { sessionName, running: true, ...data };
+}
+
+export async function shellPoll(ownerId: string, runtimeId: string, sessionName: string, fromSeq = 0) {
+  const session = await shellSession(ownerId, runtimeId);
+  const target = session.baseUrl + "/http/exec/" + encodeURIComponent(sessionName) + "/logs?fromSeq=" + Math.max(0, fromSeq);
+  const response = await fetch(target, { headers: { authorization: "Bearer " + session.token } });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text.slice(0, 240) || "Could not read terminal output (" + response.status + ").");
+  const records = text.split("\\n").filter(Boolean).flatMap((line) => {
+    try { return [JSON.parse(line)]; } catch { return []; }
+  });
+  return { records, nextSeq: records.reduce((n, r) => Math.max(n, Number(r.seq || n)), fromSeq) };
+}
+
+export async function shellInput(ownerId: string, runtimeId: string, sessionName: string, input: string, close = false) {
+  if (input.length > 16000) throw new Error("Terminal input is too long.");
+  const session = await shellSession(ownerId, runtimeId);
+  const suffix = close ? "?close=true" : "";
+  const response = await fetch(session.baseUrl + "/http/exec/" + encodeURIComponent(sessionName) + "/stdin" + suffix, {
+    method: "POST",
+    headers: { authorization: "Bearer " + session.token, "content-type": "application/octet-stream" },
+    body: input,
+  });
+  if (!response.ok) throw new Error((await response.text()).slice(0, 240) || "Could not send terminal input.");
+  return { sent: true };
+}
+
+export async function shellKill(ownerId: string, runtimeId: string, sessionName: string, signal = "TERM") {
+  const session = await shellSession(ownerId, runtimeId);
+  const response = await fetch(session.baseUrl + "/http/exec/" + encodeURIComponent(sessionName) + "/kill", {
+    method: "POST",
+    headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
+    body: JSON.stringify({ signal }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(data.message || data.error || "Could not stop terminal command."));
+  return data;
+}
+
+export async function shellExec(ownerId: string, runtimeId: string, command: string, cwd = "/workspace", timeoutSec = 50) {
+  if (!command || command.length > 16000) throw new Error("Command must be between 1 and 16,000 characters.");
+  const session = await shellSession(ownerId, runtimeId);
+  const response = await fetch(session.baseUrl + "/http/exec", {
+    method: "POST",
+    headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
+    body: JSON.stringify({ command, cwd, wait: true, timeoutSec: Math.min(60, Math.max(1, timeoutSec)), maxOutputBytes: 65536 }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 202) throw new Error(String(data.message || data.error || "Command failed to start (" + response.status + ")."));
+  return data;
+}
