@@ -108,6 +108,8 @@ create table if not exists public.skysource_terminal_sessions (
   status text not null default 'running'
     check (status in ('running','exited','failed','killed','expired')),
   last_seq bigint not null default 0,
+  last_input_at timestamptz not null default now(),
+  last_sync_at timestamptz,
   exit_code integer,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
