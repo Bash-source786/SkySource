@@ -76,3 +76,12 @@ Deno.test("Railway sandbox SDK methods used by the cloud runtime are present", (
   assertEquals(typeof Sandbox.checkpoints, "function");
   assertEquals(typeof Sandbox.deleteCheckpoint, "function");
 });
+
+
+Deno.test("Runtime health verifies public email signup settings", async () => {
+  const source = await Deno.readTextFile("supabase/functions/skysource-runtime/index.ts");
+  assertStringIncludes(source, "/auth/v1/settings");
+  assertStringIncludes(source, "authSignupEnabled");
+  assertStringIncludes(source, "emailProviderEnabled");
+  assertStringIncludes(source, "emailConfirmationRequired");
+});
