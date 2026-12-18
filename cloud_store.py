@@ -36,7 +36,7 @@ def _request(method: str, payload=None):
             "Content-Type": "application/json",
             "Prefer": "resolution=merge-duplicates,return=minimal",
         },
-        params={"select": "payload"},
+        params={"select": "payload", **({"on_conflict": "singleton"} if method == "POST" else {})},
         json=payload,
         timeout=25.0,
     )
