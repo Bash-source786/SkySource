@@ -487,6 +487,14 @@ async function processTask(task: Record<string, any>) {
   if (!agents.length) throw new Error("The agent configuration no longer exists.");
   const agent = agents[0];
   const runtime = await createOrGetRuntime(ownerId, String(task.workspace_id), String(task.agent_id));
+  if (runtime.status === "capacity") {
+    await db().unsafe(
+      "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,last_progress_at=now(),updated_at=now() where id=$1 and status='running' and cancel_requested_at is null",
+      [task.id],
+    );
+    await addEvent(task, "waiting_capacity", { message: runtime.message });
+    return;
+  }
   await db().unsafe("update public.skysource_tasks set runtime_id=$1,updated_at=now() where id=$2 and status='running' and cancel_requested_at is null", [runtime.id, task.id]);
   if (runtime.status === "provisioning" || runtime.status === "creating" || !runtime.sandbox_id) {
     await db().unsafe(
@@ -682,6 +690,7 @@ export async function ensureAgentRuntime(ownerId: string, workspaceId: string, a
   );
   if (!agents.length) throw new Error("This agent does not belong to your account.");
   const runtime = await createOrGetRuntime(ownerId, workspaceId, agentId);
+  if (runtime.status === "capacity") return { runtimeId: null, status: "capacity", sandboxId: null, message: runtime.message };
   if ((runtime.status === "running" || runtime.status === "sleeping") && runtime.sandbox_id) {
     const connected = await runtimeSandbox(ownerId, String(runtime.id));
     if (connected.sandbox.status === "RUNNING") {
@@ -711,6 +720,7 @@ export async function startTerminalSession(ownerId: string, input: Record<string
   const command = String(input.command || "bash");
   const cwd = safeCwd(String(input.cwd || "/workspace"));
   const runtime = await ensureAgentRuntime(ownerId, workspaceId, agentId);
+  if (runtime.status === "capacity") throw new Error(runtime.message || "This Railway environment has reached its SkySource computer limit.");
   if (runtime.status !== "running") throw new Error("Your cloud computer is starting. Try again in about a minute.");
   const started = await shellStart(ownerId, runtime.runtimeId, command, cwd, true);
   const rows = await db().unsafe(
@@ -892,7 +902,7 @@ export async function browserActionForUser(ownerId: string, input: Record<string
   const agentId = String(input.agentId || "");
   const action = String(input.action || "snapshot");
   const runtime = await ensureAgentRuntime(ownerId, workspaceId, agentId);
-  if (runtime.status !== "running") return { status: runtime.status, runtimeId: runtime.runtimeId, message: "The cloud computer is starting. Try again shortly." };
+  if (runtime.status !== "running") return { status: runtime.status, runtimeId: runtime.runtimeId, message: runtime.message || "The cloud computer is starting. Try again shortly." };
   const connected = await runtimeSandbox(ownerId, String(runtime.runtimeId));
   if (connected.sandbox.status === "RUNNING") {
     await connected.sandbox.exec("pwd");
