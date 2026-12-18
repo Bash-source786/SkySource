@@ -51,7 +51,7 @@
 <div id="settingsModal" class="modal hidden"><div class="modal-card"><div class="modal-head"><div><span class="eyebrow">CONFIGURATION</span><h2>Connect your coding engine</h2></div><button id="settingsClose" class="icon-button" aria-label="Close">×</button></div>
 <label>Agent name<input id="agentNameInput" maxlength="60" placeholder="My coding agent"></label>
 <label>Agent instructions<textarea id="agentInstructionsInput" rows="4" placeholder="Describe this agent’s role, expertise and working preferences."></textarea></label>
-<label>Persistent memory<textarea id="agentMemoryInput" rows="4" placeholder="Facts, project decisions and context this agent should retain across sessions."></textarea></label>
+<label>Persistent memory<textarea id="agentMemoryInput" rows="4" maxlength="8000" placeholder="Facts, project decisions and context this agent should retain across sessions."></textarea></label>
 <label>AI provider<select id="provider"><option value="openrouter">OpenRouter · Free and paid models</option><option value="deepseek">DeepSeek</option><option value="google">Google Gemini</option><option value="openai">OpenAI</option><option value="groq">Groq</option><option value="custom">Custom OpenAI-compatible</option></select></label>
 <label>API endpoint<input id="endpoint" value="https://openrouter.ai/api/v1" autocomplete="url"></label>
 <label>Model<input id="modelInput" value="openrouter/free" autocomplete="off"></label>
