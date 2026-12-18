@@ -148,12 +148,18 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             }""")
             page.locator('.tab[data-tab="code"]').click()
             page.locator("#editor").fill("LOCAL VERSION")
-            page.wait_for_function("""() => {
-              const project = window.SkySourceStudio.getCurrent();
-              return project.files['index.html'] === 'REMOTE VERSION' &&
-                Object.keys(project.files).some(path => path.includes('.conflict-local-')) &&
-                project.files['remote-only.txt'] === 'Created on another device';
-            }""", timeout=15000)
+            try:
+                page.wait_for_function("""() => {
+                  const project = window.SkySourceStudio.getCurrent();
+                  return project.files['index.html'] === 'REMOTE VERSION' &&
+                    Object.keys(project.files).some(path => path.includes('.conflict-local-')) &&
+                    project.files['remote-only.txt'] === 'Created on another device';
+                }""", timeout=15000)
+            except Exception:
+                print("CLOUD STATUS:", page.locator("#cloudStatus").inner_text())
+                print("PROJECT:", page.evaluate("window.SkySourceStudio.getCurrent()"))
+                print("REMOTE TABLES:", page.evaluate("localStorage.getItem('__mockTables')"))
+                raise
 
             page.locator("#newProject").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Mobile agent')", timeout=10000)
