@@ -1,4 +1,5 @@
 import asyncio, json, os, sqlite3, uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -18,8 +19,17 @@ RUNNING: dict[str, asyncio.Task] = {}
 SOCKETS: dict[str, set[WebSocket]] = {}
 
 def now(): return datetime.now(timezone.utc).isoformat()
+@contextmanager
 def db():
-    c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; return c
+    c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 def init():
     with db() as c:
         c.executescript("""
