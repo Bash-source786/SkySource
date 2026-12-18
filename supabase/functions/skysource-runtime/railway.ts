@@ -35,7 +35,7 @@ async function oauthConfig() {
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: "client_secret_basic",
-        scope: "openid email profile offline_access project:member",
+        scope: "openid email profile offline_access workspace:member project:member",
       }),
       signal: AbortSignal.timeout(20000),
     });
