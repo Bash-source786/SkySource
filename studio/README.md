@@ -4,7 +4,7 @@ A responsive browser-based coding workspace for desktop, tablet and mobile brows
 
 ### What works in this build
 
-- Multiple named agents, each with its own project files, conversation, editable role instructions and model preference.
+- Multiple named agents, each with its own project files, conversation, editable role instructions, persistent memory and model preference.
 - Email/password accounts through Supabase Auth.
 - Signed-in agents, project files, agent settings and conversations sync to the owner's Supabase workspace and can be loaded from another device.
 - Row-level security and owner-scoped database relationships protect each account's records.
