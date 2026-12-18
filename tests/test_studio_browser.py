@@ -77,6 +77,7 @@ window.supabase = {
 """
 
 
+@unittest.skipUnless(os.environ.get("SKYSOURCE_BROWSER_TESTS") == "1", "requires the Studio browser-test workflow")
 class StudioBrowserSmokeTests(unittest.TestCase):
     def test_desktop_mobile_auth_and_cross_reload_sync(self):
         errors = []
