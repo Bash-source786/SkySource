@@ -33,12 +33,13 @@ window.supabase = {
     function from(table) {
       let action = "select", filters = [], setFilters = [], rows = [];
       const query = {
-        select() { action = "select"; return query; },
+        select() { return query; },
         eq(key, value) { filters.push([key, value]); return query; },
         in(key, values) { setFilters.push([key, values]); return query; },
         order() { return query; },
         limit() { return query; },
         upsert(value) { action = "upsert"; rows = Array.isArray(value) ? value : [value]; return query; },
+        update(value) { action = "update"; rows = [value]; return query; },
         delete() { action = "delete"; return query; },
         then(resolve, reject) {
           try {
@@ -58,6 +59,12 @@ window.supabase = {
               tables[table] = current;
               saveTables(tables);
               data = rows;
+            }
+            if (action === "update") {
+              for (const row of current) if (matches(row)) Object.assign(row, rows[0]);
+              tables[table] = current;
+              saveTables(tables);
+              data = current.filter(matches);
             }
             if (action === "delete") {
               tables[table] = current.filter(row => !matches(row));
