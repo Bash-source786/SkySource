@@ -68,7 +68,7 @@
 <label>API endpoint<input id="endpoint" value="https://openrouter.ai/api/v1" autocomplete="url"></label>
 <label>Model<input id="modelInput" value="openrouter/free" autocomplete="off"></label>
 <label>API key<input id="apiKey" type="password" placeholder="Paste your provider API key" autocomplete="off"></label>
-<p class="security-note"><b>Default: browser-only key.</b> Your key stays in this browser session and is sent directly to the provider. To let a cloud agent keep working after you close the site, you can explicitly save it encrypted to your account below. The key is never placed inside the Linux sandbox. Providers may charge for usage; free models still have provider limits.</p>
+<p class="security-note"><b>Default: browser-only key.</b> Your key stays in this browser session and is sent directly to the provider. To let a cloud agent keep working after you close the site, you can explicitly save it encrypted to your account below. The key is never placed inside the Linux sandbox. Providers may charge for usage; free models still have provider limits. SkySource never silently falls back to a paid model.</p>
 <label class="cloud-key-option"><input id="cloudKeySave" type="checkbox"> Save this key encrypted to my account for background agents</label>
 <div id="cloudKeyStatus" class="cloud-key-status">No cloud model key status loaded.</div>
 <div class="cloud-compute-card">
