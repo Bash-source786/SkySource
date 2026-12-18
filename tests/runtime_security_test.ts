@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows, assertStringIncludes } from "jsr:@std/assert@1.0.14";
-import { safeProjectPath, safeCwd, base64, fromBase64 } from "../supabase/functions/skysource-runtime/db.ts";
+import { safeProjectPath, safeCwd, safeModelEndpoint, base64, fromBase64 } from "../supabase/functions/skysource-runtime/db.ts";
 
 Deno.test("safeProjectPath accepts normal project-relative paths", () => {
   assertEquals(safeProjectPath("src/index.ts"), "src/index.ts");
@@ -44,4 +44,16 @@ Deno.test("Agent file deletion is synchronized as a tombstone", async () => {
   assertStringIncludes(source, "set deleted_at=now(),updated_at=now()");
   assertStringIncludes(source, "deleted_at=null");
   assertStringIncludes(source, "state.runtimeSandboxId");
+});
+
+
+Deno.test("Model endpoints must be public HTTPS hosts", () => {
+  assertEquals(safeModelEndpoint("https://api.openai.com/v1/"), "https://api.openai.com/v1");
+  assertThrows(() => safeModelEndpoint("http://api.openai.com/v1"));
+  assertThrows(() => safeModelEndpoint("https://localhost:8080/v1"));
+  assertThrows(() => safeModelEndpoint("https://127.0.0.1/v1"));
+  assertThrows(() => safeModelEndpoint("https://169.254.169.254/latest"));
+  assertThrows(() => safeModelEndpoint("https://service.internal/v1"));
+  assertThrows(() => safeModelEndpoint("https://user:pass@example.com/v1"));
+  assertThrows(() => safeModelEndpoint("https://example.com/v1?api_key=secret"));
 });
