@@ -22,6 +22,7 @@ Railway Free and Trial plans have a finite 1,000-checkpoint allowance per enviro
 ### Required account setup
 
 - Supabase Auth Redirect URLs must include https://skysource-studio-live.onrender.com/**. Do not change the shared Supabase Site URL.
+- Email confirmation is enabled in the linked Supabase Auth project. Configure custom SMTP for public sign-up emails; otherwise the default Supabase mailer only delivers to project-team addresses.
 - The SkySource Edge Function and runtime migration must be deployed/applied to the linked Supabase project.
 - Connect Railway in Studio Settings, authorize access to the project you want to use and select its environment.
 - Use a Railway free workspace with no payment method or paid overage if you require a strict £0 spend. SkySource does not control Railway billing and cannot set a provider-side spending cap. It never silently upgrades or falls back to a paid runtime.
