@@ -1,29 +1,61 @@
-# SkySource cloud accounts
+# SkySource cloud runtime setup
 
-SkySource Studio uses the existing Supabase project for email/password authentication and owner-scoped cloud project storage.
+SkySource uses Supabase for account identity, encrypted credentials, durable project data and the scheduled worker queue. Railway supplies isolated per-agent Linux sandboxes. Render serves the public Studio website.
 
-## What this enables
+## What the cloud runtime provides
 
-- Sign up and sign in from the Studio account button.
-- Each named agent has its own workspace, file set, instructions, persistent memory, model preference and conversation.
-- Agents, files, configuration and conversations sync to the signed-in account.
-- The same account can load those projects from another browser or device.
-- Anonymous projects remain in a separate local browser cache; accounts do not share local caches.
-- The browser uses the Supabase publishable key only. It never receives the service-role key.
+- Email/password accounts and owner-scoped projects.
+- Per-agent Linux sandboxes with terminal and Playwright browser access.
+- Durable agent tasks processed by a scheduled Edge Function worker.
+- Full filesystem checkpoints with automatic restore after sandbox expiry.
+- Project text files synchronized to Supabase, including deletion tombstones and conflict copies when devices edit the same file concurrently.
+- Server-side model calls. Provider keys are encrypted with AES-256-GCM and stored in Supabase Vault; they are never passed to Railway sandboxes or the browser.
 
-## One-time Supabase setup
+## Supabase setup
 
-1. Apply `supabase/migrations/202612180001_skysource_multitenant.sql` and then `supabase/migrations/202612180002_skysource_restrict_client_grants.sql` to the linked Supabase project. Both have been applied to the connected project.
-2. In Supabase Dashboard → Authentication → URL Configuration, add `https://skysource-studio-live.onrender.com/**` to the Redirect URLs allow-list. Do not change the project-wide Site URL because this Supabase project is also used by BasePay. SkySource sends the current site origin as the per-sign-up email confirmation redirect.
-3. Keep email confirmation enabled. Users must confirm their email before signing in when the project requires confirmation.
-4. Confirm that the `public` schema is exposed through the Data API. The migrations grant only the required authenticated-role table permissions, revoke anonymous access to SkySource tables, and keep RLS enabled.
+The existing multi-tenant and client-grant migrations are already applied to the linked project:
 
-The Supabase project is also used by BasePay. The migration creates only `skysource_*` tables and does not alter BasePay tables, profiles, or auth settings.
+1. supabase/migrations/202612180001_skysource_multitenant.sql
+2. supabase/migrations/202612180002_skysource_restrict_client_grants.sql
 
-## Current runtime boundary
+The Railway runtime migration is:
 
-Cloud sync is not a remote computer. Code generation still runs in the user's browser and calls the model provider selected in Settings. Provider keys remain in session storage and are sent directly from the browser to that provider. This release does not include a hosted terminal, isolated per-agent sandbox, remote browser, durable background execution, or server-side encrypted BYOK. Do not describe those features as available yet.
+3. supabase/migrations/202612180003_skysource_railway_runtime.sql
 
-## Free-use model
+It adds only SkySource-specific columns, indexes and tables; enables pg_cron and pg_net; generates the server encryption and worker secrets in Vault; and schedules the worker once per minute. It does not alter BasePay tables, profiles or shared authentication settings.
 
-Supabase and Render free allowances can change and are subject to provider limits. AI model access may require a provider account/key and can be rate-limited or billed by that provider. SkySource does not promise unlimited free compute or inference and does not silently switch to a paid provider.
+The Edge Function source is in supabase/functions/skysource-runtime/. Deploy it with JWT verification disabled because it performs its own Supabase Auth user validation and uses a separate Vault-backed secret for the scheduled worker. The browser receives only the Supabase publishable key. SUPABASE_DB_URL, SUPABASE_URL and the publishable-key environment values are supplied by the Supabase Edge Runtime.
+
+## Supabase email confirmation
+
+In Supabase Dashboard → Authentication → URL Configuration, add:
+
+https://skysource-studio-live.onrender.com/**
+
+to the Redirect URLs allow-list. Do not change the project-wide Site URL because the same Supabase project is used by BasePay. SkySource sends the current site origin as the per-sign-up email confirmation redirect. Keep email confirmation enabled if desired; users must confirm before signing in when the project requires it.
+
+## Railway connection
+
+Railway OAuth client registration is automatic on the first connection. The server stores the confidential client credentials and each user's refresh token in Supabase Vault. Users do not need to create an OAuth application or paste a Railway token into SkySource.
+
+1. Enable Railway Sandboxes through Priority Boarding in the Railway workspace. The currently connected workspace has this feature disabled, so sandbox creation cannot be tested until the workspace owner enables it.
+2. Sign in to SkySource and choose Connect Railway in Settings.
+3. Authorize the requested project access, then choose the Railway project and environment that should host the agent computers.
+
+Each agent receives a separate sandbox. Sandboxes use isolated networking and are not attached to the Railway private network. The sandbox never receives Railway OAuth tokens, model-provider keys or Supabase credentials.
+
+## Free usage and persistence
+
+SkySource requests 2 vCPU and 2 GB memory per sandbox, sleeps after 5 idle minutes and is destroyed after 10 idle minutes. It checkpoints the full filesystem and browser profile. The background worker restores from the latest checkpoint when a new sandbox is required. An old running process or terminal session is not resumed; users can start a new terminal. Project text files are separately synchronized to Supabase.
+
+The Railway free Trial has a finite named-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per environment and evicts the oldest inactive SkySource checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
+
+SkySource does not control Railway billing and cannot set a provider-side spending cap through the available integration. For a strict £0 limit, use a Railway free workspace with no payment method or paid overage enabled. SkySource never silently upgrades a plan or falls back to paid compute. AI inference is billed or rate-limited according to the selected model provider; add a provider key in Settings and review that provider's terms.
+
+## Operational checks
+
+- GET the Edge Function health route to confirm the deployment and required runtime environment variables.
+- Confirm the pg_cron job named skysource-agent-worker exists and that pg_net requests succeed.
+- Check Edge Function logs for worker failures and OAuth registration errors.
+- Confirm a sandbox can be created, used, checkpointed, destroyed and restored before announcing the runtime as live.
+- Verify sign-up confirmation, a second-device sign-in, terminal use, browser automation, agent continuation after closing the tab, cancellation and file conflict handling.
