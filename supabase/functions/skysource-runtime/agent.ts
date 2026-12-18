@@ -146,6 +146,12 @@ async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: a
     const content = String(file.content || "");
     total += new TextEncoder().encode(content).length;
     if (total > 5_000_000) throw new Error("This project is too large to hydrate into a free cloud computer (5 MB text limit).");
+    const parts = path.split("/");
+    let directory = "/workspace";
+    for (const part of parts.slice(0, -1)) {
+      directory += "/" + part;
+      if (!await sandbox.files.exists(directory).catch(() => false)) await sandbox.files.mkdir(directory).catch(() => {});
+    }
     await sandbox.files.write("/workspace/" + path, content);
   }
   return files.length;
@@ -271,7 +277,7 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
   const result = await shellExec(ownerId, runtimeId, command, "/workspace", 45);
   if (result.running) return { running: true, sessionName: result.sessionName, message: "Browser action is still running." };
   if (result.exitCode !== 0) throw new Error(String(result.stderr || result.stdout || "Browser action failed.").slice(0, 1800));
-  const output = String(result.stdout || "").trim().split("\\n").pop() || "{}";
+  const output = String(result.stdout || "").trim().split("\n").pop() || "{}";
   const parsed = JSON.parse(output);
   if (parsed.screenshot) {
     const dataUrl = "data:image/jpeg;base64," + parsed.screenshot;
