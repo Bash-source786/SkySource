@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13"><meta name="description" content="SkySource is a browser-native AI coding studio. Build, edit and preview projects on any device.">
+<title>SkySource Studio</title><link rel="icon" href="./skysource-mark.svg"><link rel="apple-touch-icon" href="./skysource-mark.svg"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#"><span class="mark">S</span><span>SkySource</span><small>STUDIO</small></a>
+  <button class="new-project" id="newProject">＋ <span>New project</span></button>
+  <div class="section-label">YOUR PROJECTS</div><nav id="projectList" class="project-list"></nav>
+  <div class="side-bottom"><span class="local-dot"></span><span>Runs in your browser</span><button id="settingsOpen" class="icon-button" aria-label="Settings">⚙</button></div>
+</aside>
+<main class="main">
+  <header class="topbar">
+    <button id="mobileMenu" class="icon-button mobile-menu" aria-label="Open menu">☰</button>
+    <div class="crumb"><span>PROJECT</span><b id="projectName">Untitled project</b></div>
+    <div class="top-actions"><span class="runtime-pill"><i></i> Browser runtime</span><button id="exportProject" class="quiet-button">Export</button><button id="settingsTop" class="avatar">⚙</button></div>
+  </header>
+  <section class="workspace">
+    <section class="builder">
+      <div class="welcome" id="welcome">
+        <div class="eyebrow">YOUR AI CODING WORKSPACE</div>
+        <h1>Make something<br><em>worth shipping.</em></h1>
+        <p>Describe what you want to build. SkySource can create files, improve code and show you a live preview, right here in your browser.</p>
+        <div class="prompt-examples">
+          <button data-prompt="Build a polished personal portfolio website with a dark theme, responsive layout, projects section and contact form.">↗ Personal portfolio</button>
+          <button data-prompt="Build a beautiful, responsive task manager with add, complete, filter and delete tasks. Save tasks in the browser.">▦ Task manager</button>
+          <button data-prompt="Create a premium landing page for a new technology startup, with a strong hero, feature cards and pricing section.">✳ Startup landing page</button>
+        </div>
+      </div>
+      <div class="conversation" id="conversation"></div>
+      <form id="chatForm" class="composer">
+        <textarea id="prompt" rows="2" placeholder="Describe what you want to build or change…" aria-label="Describe your coding task"></textarea>
+        <div class="composer-bottom"><span><kbd>Enter</kbd> to send · <kbd>Shift + Enter</kbd> for a new line</span><button id="send" type="submit">Build <b>↑</b></button></div>
+      </form>
+      <div class="model-row"><span>ENGINE</span><select id="modelSelect" aria-label="AI model"><option value="openrouter/free">OpenRouter · Free model router</option><option value="deepseek/deepseek-chat">DeepSeek Chat</option><option value="google/gemini-2.5-flash">Gemini 2.5 Flash</option><option value="openai/gpt-4.1-mini">GPT-4.1 mini</option><option value="custom">Custom model</option></select><span id="keyStatus" class="key-status">Connect a model in settings</span></div>
+    </section>
+    <section class="studio">
+      <div class="studio-tabs"><button class="tab active" data-tab="preview">Preview</button><button class="tab" data-tab="code">Code <span id="fileCount">0</span></button><div class="tab-spacer"></div><button id="refreshPreview" class="icon-button" aria-label="Refresh preview">↻</button><button id="openPreview" class="icon-button" aria-label="Open preview in new tab">↗</button></div>
+      <div id="previewPane" class="preview-pane"><div class="preview-toolbar"><span class="traffic"><i></i><i></i><i></i></span><span id="previewLabel">Your preview will appear here</span><span class="preview-size">LIVE</span></div><iframe id="preview" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" srcdoc="<body style='font:14px system-ui;color:#8b93a3;background:#10151d;display:grid;place-items:center;height:90vh'><div style='text-align:center'><div style='font-size:36px'>✳</div><h2 style='color:#e8edf5'>Your creation starts here</h2><p>Ask SkySource to build something.</p></div></body>"></iframe></div>
+      <div id="codePane" class="code-pane hidden"><div class="file-rail"><div class="rail-head">FILES <button id="addFile" class="icon-button" aria-label="Add file">＋</button></div><div id="fileList"></div></div><div class="editor-wrap"><div class="editor-head"><span id="activeFile">No file selected</span><button id="downloadFile" class="quiet-button">Download</button></div><textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Select a file to edit its code…" aria-label="Code editor"></textarea><div class="editor-foot"><span id="editorLanguage">Plain text</span><span id="saveStatus">Saved locally</span></div></div></div>
+      <div class="studio-foot"><span id="runtimeStatus"><i></i> Ready</span><span>Files stay on this device until you export them</span></div>
+    </section>
+  </section>
+</main>
+</div>
+<div id="settingsModal" class="modal hidden"><div class="modal-card"><div class="modal-head"><div><span class="eyebrow">CONFIGURATION</span><h2>Connect your coding engine</h2></div><button id="settingsClose" class="icon-button" aria-label="Close">×</button></div>
+<label>AI provider<select id="provider"><option value="openrouter">OpenRouter · Free and paid models</option><option value="deepseek">DeepSeek</option><option value="google">Google Gemini</option><option value="openai">OpenAI</option><option value="groq">Groq</option><option value="custom">Custom OpenAI-compatible</option></select></label>
+<label>API endpoint<input id="endpoint" value="https://openrouter.ai/api/v1" autocomplete="url"></label>
+<label>Model<input id="modelInput" value="openrouter/free" autocomplete="off"></label>
+<label>API key<input id="apiKey" type="password" placeholder="Paste your provider API key" autocomplete="off"></label>
+<p class="security-note"><b>Your key stays in this browser session.</b> SkySource sends it directly to the provider you select. It is not uploaded to SkySource servers or saved in project files. Providers may charge for usage; check their pricing. A free model still requires a provider account/key and may have limits.</p>
+<div class="modal-actions"><button id="clearKey" class="quiet-button">Clear key</button><button id="saveSettings" class="primary-button">Save connection</button></div>
+</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script><script>if("serviceWorker" in navigator && location.protocol==="https:"){navigator.serviceWorker.register("./sw.js").catch(()=>{});}</script>
+</body></html>
