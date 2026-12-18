@@ -85,3 +85,10 @@ Deno.test("Runtime health verifies public email signup settings", async () => {
   assertStringIncludes(source, "emailProviderEnabled");
   assertStringIncludes(source, "emailConfirmationRequired");
 });
+
+
+Deno.test("Sandbox concurrency is enforced at Railway environment scope", async () => {
+  const source = await Deno.readTextFile("supabase/functions/skysource-runtime/railway.ts");
+  assertStringIncludes(source, "where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4)");
+  assertStringIncludes(source, "last_heartbeat_at>now()-interval '6 minutes'");
+});
