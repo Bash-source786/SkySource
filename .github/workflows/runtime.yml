@@ -26,7 +26,7 @@ jobs:
       - name: Type-check the Edge Function and SDKs
         run: deno check supabase/functions/skysource-runtime/index.ts
       - name: Test runtime path and encoding guards
-        run: deno test --allow-read=supabase/migrations,supabase/functions/skysource-runtime tests/runtime_security_test.ts tests/runtime_migration_test.ts
+        run: deno test --allow-env --allow-read=supabase/migrations,supabase/functions/skysource-runtime tests/runtime_security_test.ts tests/runtime_migration_test.ts
       - name: Check existing Studio scripts
         run: |
           node --check studio/app.js
