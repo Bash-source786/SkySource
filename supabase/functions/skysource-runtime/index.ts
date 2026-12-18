@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { authenticate, corsHeaders, json, vaultSecret } from "./db.ts";
 import { completeRailwayOAuth, startRailwayOAuth, railwayConnection, listRailwayProjects, selectRailwayEnvironment, disconnectRailway, destroyRuntime } from "./railway.ts";
-import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch, browserActionForUser } from "./agent.ts";
+import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch, browserActionForUser, latestAgentTask, latestTerminalSession } from "./agent.ts";
 
 function routeName(url: URL) {
   const parts = url.pathname.split("/").filter(Boolean);
@@ -114,6 +114,9 @@ Deno.serve(async (req: Request) => {
       return withCors(json(await destroyRuntime(user.id, String(input.runtimeId || ""))), origin);
     }
 
+    if (req.method === "GET" && route === "terminal/latest") {
+      return withCors(json({ terminal: await latestTerminalSession(user.id, String(url.searchParams.get("agentId") || "")) }), origin);
+    }
     if (req.method === "POST" && route === "terminal/start") {
       return withCors(json(await startTerminalSession(user.id, input)), origin);
     }
@@ -130,6 +133,9 @@ Deno.serve(async (req: Request) => {
       return withCors(json(await browserActionForUser(user.id, input)), origin);
     }
 
+    if (req.method === "GET" && route === "agent/latest") {
+      return withCors(json({ task: await latestAgentTask(user.id, String(url.searchParams.get("agentId") || "")) }), origin);
+    }
     if (req.method === "POST" && route === "agent/start") {
       return withCors(json(await startAgentTask(user.id, input)), origin);
     }
