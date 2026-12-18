@@ -382,7 +382,7 @@ async function claimTask() {
     if (!rows.length) return null;
     const task = rows[0];
     await tx.unsafe(
-      "update public.skysource_tasks set status='running',lease_until=now()+interval '120 seconds',attempts=attempts+1,updated_at=now() where id=$1",
+      "update public.skysource_tasks set status='running',lease_until=now()+interval '240 seconds',attempts=attempts+1,updated_at=now() where id=$1",
       [task.id],
     );
     return { ...task, status: "running", attempts: Number(task.attempts || 0) + 1 };
