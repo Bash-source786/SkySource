@@ -390,6 +390,12 @@
         state.terminalId = null;
       }
       const runtime = await invoke("runtime/ensure", { workspaceId: p.id, agentId: p.agentId });
+      if (runtime.status === "capacity") {
+        const message = runtime.message || "The selected Railway environment is at its SkySource computer limit.";
+        if ($("terminalStatus")) $("terminalStatus").textContent = message;
+        notify(message);
+        return;
+      }
       if (runtime.status !== "running") {
         if ($("terminalStatus")) $("terminalStatus").textContent = "Starting isolated Linux computer…";
         if (Number(retry || 0) < 40) setTimeout(() => startTerminal(Number(retry || 0) + 1), 3000);
