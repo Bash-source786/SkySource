@@ -553,11 +553,24 @@ export async function ensureAgentRuntime(ownerId: string, workspaceId: string, a
   );
   if (!agents.length) throw new Error("This agent does not belong to your account.");
   const runtime = await createOrGetRuntime(ownerId, workspaceId, agentId);
-  if (runtime.status === "running" && runtime.sandbox_id) {
+  if ((runtime.status === "running" || runtime.status === "sleeping") && runtime.sandbox_id) {
     const connected = await runtimeSandbox(ownerId, String(runtime.id));
-    await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
+    if (connected.sandbox.status === "SLEEPING") {
+      await shellExec(ownerId, String(runtime.id), "pwd", "/workspace", 10).catch(() => null);
+      await connected.sandbox.refresh();
+    }
+    if (connected.sandbox.status === "RUNNING") await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
+    return { runtimeId: runtime.id, status: String(connected.sandbox.status).toLowerCase(), sandboxId: runtime.sandbox_id || null };
   }
   return { runtimeId: runtime.id, status: runtime.status, sandboxId: runtime.sandbox_id || null };
+}
+
+export async function agentRuntimeStatus(ownerId: string, agentId: string) {
+  const rows = await db().unsafe(
+    "select id,workspace_id,agent_id,sandbox_id,status,region,last_heartbeat_at,updated_at from public.skysource_agent_runtimes where owner_id=$1 and agent_id=$2 limit 1",
+    [ownerId, agentId],
+  );
+  return rows[0] || null;
 }
 
 export async function startTerminalSession(ownerId: string, input: Record<string, unknown>) {
