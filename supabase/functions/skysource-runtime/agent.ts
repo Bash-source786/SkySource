@@ -692,3 +692,20 @@ export async function browserActionForUser(ownerId: string, input: Record<string
   });
   return { status: "ready", runtimeId: runtime.runtimeId, ...result };
 }
+
+
+export async function latestAgentTask(ownerId: string, agentId: string) {
+  const rows = await db().unsafe(
+    "select id,status,created_at,updated_at,error from public.skysource_tasks where owner_id=$1 and agent_id=$2 and status in ('queued','running') order by created_at desc limit 1",
+    [ownerId, agentId],
+  );
+  return rows[0] || null;
+}
+
+export async function latestTerminalSession(ownerId: string, agentId: string) {
+  const rows = await db().unsafe(
+    "select id,workspace_id,agent_id,runtime_id,session_name,cwd,status,last_seq,created_at from public.skysource_terminal_sessions where owner_id=$1 and agent_id=$2 and status='running' order by created_at desc limit 1",
+    [ownerId, agentId],
+  );
+  return rows[0] || null;
+}
