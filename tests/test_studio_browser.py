@@ -90,7 +90,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
         errors = []
         with sync_playwright() as playwright:
             browser = playwright.webkit.launch()
-            context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+            context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
             page = context.new_page()
             page.route(
                 "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
