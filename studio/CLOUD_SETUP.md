@@ -50,7 +50,7 @@ Each agent receives a separate sandbox. Sandboxes use isolated networking and ar
 
 ## Free usage and persistence
 
-SkySource requests 2 vCPU and 2 GB memory per sandbox. On Railway Free/Trial workspaces, Railway automatically destroys an idle sandbox after five minutes. SkySource saves project files in Supabase and checkpoints the full filesystem and browser profile; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its session while the sandbox is active, but an old process or terminal session is not resumed after the sandbox is destroyed. Project text files are separately synchronized to Supabase.
+SkySource requests 2 vCPU and 2 GB memory per sandbox. On Railway Free/Trial workspaces, Railway automatically destroys an idle sandbox after five minutes. An open terminal session is deliberately kept alive for up to 15 minutes after the last input, then stopped and checkpointed. SkySource saves project files in Supabase and checkpoints the full filesystem and browser profile; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its session while the sandbox is active, but an old process or terminal session is not resumed after the sandbox is destroyed. Project text files are separately synchronized to Supabase.
 
 Railway Free and Trial plans have a finite 1,000-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per connected Railway account and environment, and only evicts that account's oldest inactive checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
 
