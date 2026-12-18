@@ -54,7 +54,7 @@ async function providerCredential(ownerId: string, provider: string) {
 }
 
 function toolDefinitions() {
-  const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({
+  const fn = (name: string, description: string, properties: Record<string, any>, required: string[] = []) => ({
     type: "function",
     function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } },
   });
@@ -93,7 +93,7 @@ function toolDefinitions() {
   ];
 }
 
-async function modelRequest(ownerId: string, task: Record<string, unknown>, agent: Record<string, unknown>, messages: unknown[]) {
+async function modelRequest(ownerId: string, task: Record<string, any>, agent: Record<string, any>, messages: unknown[]) {
   const provider = String(task.model_provider || agent.model_provider || "openrouter");
   const credential = await providerCredential(ownerId, provider);
   const endpoint = String(task.model_endpoint || agent.model_endpoint || credential.endpoint || endpoints[provider] || "").replace(/\/+$/, "");
@@ -120,14 +120,14 @@ async function modelRequest(ownerId: string, task: Record<string, unknown>, agen
   return message;
 }
 
-async function addEvent(task: Record<string, unknown>, eventType: string, payload: Record<string, unknown>) {
+async function addEvent(task: Record<string, any>, eventType: string, payload: Record<string, any>) {
   await db().unsafe(
     "insert into public.skysource_task_events(task_id,workspace_id,owner_id,event_type,payload) values($1,$2,$3,$4,$5::jsonb)",
     [task.id, task.workspace_id, task.owner_id, eventType, JSON.stringify(payload)],
   );
 }
 
-async function saveMessage(task: Record<string, unknown>, role: string, content: string, metadata: Record<string, unknown> = {}) {
+async function saveMessage(task: Record<string, any>, role: string, content: string, metadata: Record<string, any> = {}) {
   await db().unsafe(
     "insert into public.skysource_messages(conversation_id,workspace_id,owner_id,role,content,metadata) values($1,$2,$3,$4,$5,$6::jsonb)",
     [task.conversation_id, task.workspace_id, task.owner_id, role, content, JSON.stringify(metadata)],
@@ -204,7 +204,7 @@ async function syncWorkspaceToDb(ownerId: string, workspaceId: string, sandbox: 
   return { files: found.length, bytes: total };
 }
 
-async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, task: Record<string, unknown>, state: Record<string, unknown>, args: Record<string, unknown>) {
+async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, task: Record<string, any>, state: Record<string, any>, args: Record<string, any>) {
   const marker = "/workspace/.skysource-playwright-ready";
   const installMarker = "/workspace/.skysource-playwright-installing";
   let ready = await sandbox.files.exists(marker).catch(() => false);
@@ -287,7 +287,7 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
   return parsed;
 }
 
-async function executeTool(ownerId: string, task: Record<string, unknown>, runtimeId: string, sandbox: any, state: Record<string, unknown>, name: string, args: Record<string, unknown>) {
+async function executeTool(ownerId: string, task: Record<string, any>, runtimeId: string, sandbox: any, state: Record<string, any>, name: string, args: Record<string, any>) {
   if (name === "terminal_execute") {
     const result = await shellStart(ownerId, runtimeId, String(args.command || ""), safeCwd(String(args.cwd || "/workspace")), false);
     return result;
@@ -340,7 +340,7 @@ async function executeTool(ownerId: string, task: Record<string, unknown>, runti
   throw new Error("Unknown agent tool: " + name);
 }
 
-function systemPrompt(agent: Record<string, unknown>, files: string[]) {
+function systemPrompt(agent: Record<string, any>, files: string[]) {
   return [
     "You are " + String(agent.name || "SkySource") + ", an autonomous senior software engineer operating inside a dedicated, isolated Linux computer.",
     "Your project workspace is /workspace. You have a real terminal, persistent project files, and a headless browser with Playwright tools.",
@@ -356,7 +356,7 @@ function systemPrompt(agent: Record<string, unknown>, files: string[]) {
   ].join("\\n\\n");
 }
 
-async function initialHistory(task: Record<string, unknown>, agent: Record<string, unknown>) {
+async function initialHistory(task: Record<string, any>, agent: Record<string, any>) {
   const rows = await db().unsafe(
     "select role,content,metadata from public.skysource_messages where owner_id=$1 and conversation_id=$2 and role in ('user','assistant') order by created_at desc limit 24",
     [task.owner_id, task.conversation_id],
@@ -383,7 +383,7 @@ async function claimTask() {
   });
 }
 
-async function processTask(task: Record<string, unknown>) {
+async function processTask(task: Record<string, any>) {
   const ownerId = String(task.owner_id);
   const agents = await db().unsafe(
     "select a.*,m.content as memory from public.skysource_agents a left join public.skysource_memories m on m.agent_id=a.id and m.owner_id=a.owner_id where a.id=$1 and a.workspace_id=$2 and a.owner_id=$3 limit 1",
@@ -403,8 +403,8 @@ async function processTask(task: Record<string, unknown>) {
   }
   const connected = await runtimeSandbox(ownerId, String(runtime.id));
   const sandbox = connected.sandbox;
-  if (sandbox.status === "SLEEPING") {
-    await shellExec(ownerId, String(runtime.id), "pwd", "/workspace", 10).catch(() => null);
+  if (sandbox.sleeping) {
+    await sandbox.exec("pwd");
     await sandbox.refresh();
   }
   if (sandbox.status !== "RUNNING") {
@@ -416,7 +416,7 @@ async function processTask(task: Record<string, unknown>) {
     return;
   }
   await sandbox.heartbeat();
-  let state = (task.agent_state || {}) as Record<string, unknown>;
+  let state = (task.agent_state || {}) as Record<string, any>;
   if (!state.hydrated) {
     const count = await hydrateWorkspace(ownerId, String(task.workspace_id), sandbox);
     state.hydrated = true;
@@ -455,7 +455,7 @@ async function processTask(task: Record<string, unknown>) {
     }
     for (const call of calls.slice(0, 4)) {
       const name = String(call.function?.name || "");
-      let args: Record<string, unknown> = {};
+      let args: Record<string, any> = {};
       try { args = JSON.parse(call.function?.arguments || "{}"); } catch { args = {}; }
       await addEvent(task, "tool_started", { name, arguments: args });
       let result: unknown;
@@ -484,7 +484,7 @@ async function processTask(task: Record<string, unknown>) {
   }
 }
 
-export async function startAgentTask(ownerId: string, input: Record<string, unknown>) {
+export async function startAgentTask(ownerId: string, input: Record<string, any>) {
   const workspaceId = String(input.workspaceId || "");
   const agentId = String(input.agentId || "");
   const prompt = String(input.prompt || "").trim();
@@ -569,8 +569,8 @@ export async function ensureAgentRuntime(ownerId: string, workspaceId: string, a
   const runtime = await createOrGetRuntime(ownerId, workspaceId, agentId);
   if ((runtime.status === "running" || runtime.status === "sleeping") && runtime.sandbox_id) {
     const connected = await runtimeSandbox(ownerId, String(runtime.id));
-    if (connected.sandbox.status === "SLEEPING") {
-      await shellExec(ownerId, String(runtime.id), "pwd", "/workspace", 10).catch(() => null);
+    if (connected.sandbox.sleeping) {
+      await connected.sandbox.exec("pwd");
       await connected.sandbox.refresh();
     }
     if (connected.sandbox.status === "RUNNING") await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
@@ -587,7 +587,7 @@ export async function agentRuntimeStatus(ownerId: string, agentId: string) {
   return rows[0] || null;
 }
 
-export async function startTerminalSession(ownerId: string, input: Record<string, unknown>) {
+export async function startTerminalSession(ownerId: string, input: Record<string, any>) {
   const workspaceId = String(input.workspaceId || "");
   const agentId = String(input.agentId || "");
   const command = String(input.command || "bash");
@@ -660,6 +660,7 @@ async function maintainTerminalSessions() {
   for (const row of active) {
     try {
       const connected = await runtimeSandbox(String(row.owner_id), String(row.runtime_id));
+      if (connected.sandbox.sleeping) { await connected.sandbox.exec("pwd"); await connected.sandbox.refresh(); }
       if (connected.sandbox.status === "RUNNING") await connected.sandbox.heartbeat();
       const result = await shellPoll(String(row.owner_id), String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
       const exit = result.records.find((r: any) => r.type === "exit");
@@ -686,7 +687,7 @@ async function maintainTerminalSessions() {
 }
 
 export async function runWorkerBatch() {
-  const tasks: Array<Record<string, unknown>> = [];
+  const tasks: Array<Record<string, any>> = [];
   for (let i = 0; i < 3; i++) {
     const task = await claimTask();
     if (!task) break;
@@ -713,15 +714,15 @@ export async function runWorkerBatch() {
 }
 
 
-export async function browserActionForUser(ownerId: string, input: Record<string, unknown>) {
+export async function browserActionForUser(ownerId: string, input: Record<string, any>) {
   const workspaceId = String(input.workspaceId || "");
   const agentId = String(input.agentId || "");
   const action = String(input.action || "snapshot");
   const runtime = await ensureAgentRuntime(ownerId, workspaceId, agentId);
   if (runtime.status !== "running") return { status: runtime.status, runtimeId: runtime.runtimeId, message: "The cloud computer is starting. Try again shortly." };
   const connected = await runtimeSandbox(ownerId, String(runtime.runtimeId));
-  if (connected.sandbox.status === "SLEEPING") {
-    await shellExec(ownerId, String(runtime.runtimeId), "pwd", "/workspace", 10).catch(() => null);
+  if (connected.sandbox.sleeping) {
+    await connected.sandbox.exec("pwd");
     await connected.sandbox.refresh();
   }
   if (connected.sandbox.status !== "RUNNING") return { status: String(connected.sandbox.status).toLowerCase(), runtimeId: runtime.runtimeId, message: "The cloud computer is waking up. Try again shortly." };
