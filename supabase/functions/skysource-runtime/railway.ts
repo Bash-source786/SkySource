@@ -300,6 +300,22 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       }
     }
   }
+  if (existing.length && (String(existing[0].project_id) !== access.projectId || String(existing[0].environment_id) !== access.environmentId)) {
+    const previous = existing[0];
+    try {
+      if (previous.sandbox_id) {
+        const oldSandbox = await Sandbox.connect(String(previous.sandbox_id), { token: access.accessToken, environmentId: String(previous.environment_id) });
+        await oldSandbox.destroy();
+      }
+      if (previous.checkpoint_name) {
+        const oldCheckpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: String(previous.environment_id) });
+        const oldCheckpoint = oldCheckpoints.find((item) => item.key === previous.checkpoint_name);
+        if (oldCheckpoint) await Sandbox.deleteCheckpoint(oldCheckpoint.id, { token: access.accessToken, environmentId: String(previous.environment_id) });
+      }
+    } catch {
+      // Old project access may have been revoked; its sandbox expires on its own idle timeout.
+    }
+  }
   const reservation = await db().begin(async (tx) => {
     await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", [ownerId + ":" + agentId]);
     const current = await tx.unsafe(
