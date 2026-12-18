@@ -329,7 +329,7 @@ async function executeTool(ownerId: string, task: Record<string, unknown>, runti
   }
   if (name === "browser_open") {
     const url = String(args.url || "");
-    if (!/^https?:\\/\\//i.test(url) || url.length > 2000) throw new Error("Browser URL must be a valid http or https address.");
+    if (!/^https?:\/\//i.test(url) || url.length > 2000) throw new Error("Browser URL must be a valid http or https address.");
     return await browserCommand(ownerId, runtimeId, sandbox, task, state, { action: "open", url });
   }
   if (name === "browser_action") {
