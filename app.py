@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
+from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -38,10 +39,17 @@ def init():
         CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,task_id TEXT,type TEXT NOT NULL,data TEXT NOT NULL,created TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,instructions TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,agent_id TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);
         """)
         if not c.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
             pid="default"; c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,"My workspace",now()))
             (WORKSPACES/pid).mkdir(exist_ok=True)
+        task_columns=[r["name"] for r in c.execute("PRAGMA table_info(tasks)").fetchall()]
+        if "agent_id" not in task_columns: c.execute("ALTER TABLE tasks ADD COLUMN agent_id TEXT")
+        for project in c.execute("SELECT id FROM projects").fetchall():
+            if not c.execute("SELECT 1 FROM agents WHERE project_id=? LIMIT 1",(project["id"],)).fetchone():
+                c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",("default-"+project["id"],project["id"],"Assistant","A capable general-purpose assistant. Be proactive, complete tasks end-to-end, and report verified results.",now()))
 init()
 
 def setting(k, default=""):
@@ -64,7 +72,8 @@ async def event(pid, typ, data, task_id=None):
         try: await ws.send_json(payload)
         except Exception: SOCKETS[pid].discard(ws)
 
-class ChatIn(BaseModel): project_id:str="default"; message:str
+class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None
+class AgentIn(BaseModel): project_id:str="default"; name:str; instructions:str
 class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
 class ProjectIn(BaseModel): name:str
@@ -81,8 +90,27 @@ async def projects():
 @app.post("/api/projects")
 async def create_project(x:ProjectIn):
     pid=uuid.uuid4().hex[:12]
-    with db() as c: c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,x.name,now()))
+    with db() as c:
+        c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,x.name,now()))
+        c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",("default-"+pid,pid,"Assistant","A capable general-purpose assistant. Be proactive, complete tasks end-to-end, and report verified results.",now()))
     workspace(pid); return {"id":pid,"name":x.name}
+@app.get("/api/agents/{pid}")
+async def get_agents(pid:str):
+    workspace(pid)
+    with db() as c: rows=c.execute("SELECT id,name,instructions,created FROM agents WHERE project_id=? ORDER BY created",(pid,)).fetchall()
+    return [dict(x) for x in rows]
+@app.post("/api/agents")
+async def create_agent(x:AgentIn):
+    workspace(x.project_id)
+    if not x.name.strip() or not x.instructions.strip(): raise HTTPException(400,"Agent name and instructions are required.")
+    aid=uuid.uuid4().hex[:12]
+    with db() as c: c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",(aid,x.project_id,x.name.strip(),x.instructions.strip(),now()))
+    return {"id":aid,"name":x.name}
+@app.get("/api/memories/{pid}/{aid}")
+async def get_memories(pid:str,aid:str):
+    workspace(pid)
+    with db() as c: rows=c.execute("SELECT id,content,created FROM memories WHERE project_id=? AND agent_id=? ORDER BY created DESC LIMIT 100",(pid,aid)).fetchall()
+    return [dict(x) for x in rows]
 @app.get("/api/settings")
 async def get_settings():
     return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")),"model":setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
@@ -109,11 +137,15 @@ async def tasks(pid:str):
 async def chat(x:ChatIn):
     workspace(x.project_id)
     if not x.message.strip(): raise HTTPException(400,"Message is empty")
+    with db() as c:
+        agent=c.execute("SELECT id FROM agents WHERE id=? AND project_id=?",(x.agent_id,x.project_id)).fetchone() if x.agent_id else c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(x.project_id,)).fetchone()
+        if not agent: raise HTTPException(404,"Agent not found in this workspace.")
+        aid=agent["id"]
     tid=uuid.uuid4().hex
     with db() as c:
         c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now()))
-        c.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None))
-    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,x.message))
+        c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
+    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message))
     return {"task_id":tid,"status":"queued"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
@@ -258,6 +290,17 @@ async def websocket(ws:WebSocket,pid:str):
         while True: await ws.receive_text()
     except WebSocketDisconnect: SOCKETS[pid].discard(ws)
 
+@app.get("/api/browser/{pid}/state")
+async def browser_state(pid:str):
+    workspace(pid)
+    try: return await browser_snapshot(pid,DATA)
+    except Exception as e: return {"open":False,"error":str(e)}
+@app.get("/api/browser/{pid}/screenshot")
+async def browser_screenshot_file(pid:str):
+    workspace(pid)
+    try: path=await browser_screenshot(pid,DATA)
+    except Exception as e: raise HTTPException(409,str(e))
+    return FileResponse(path,media_type="image/png",filename="browser.png")
 @app.get("/api/files/{pid}")
 async def list_workspace(pid:str,path:str=""):
     p=safe_path(pid,path)
