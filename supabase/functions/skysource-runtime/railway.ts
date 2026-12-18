@@ -481,21 +481,27 @@ export async function shellExec(ownerId: string, runtimeId: string, command: str
 }
 
 export async function disconnectRailway(ownerId: string) {
-  const stored = await storedCredential(ownerId).catch(() => null);
-  if (stored) {
-    const tokens = stored.data;
+  let access: any = null;
+  try { access = await getRailwayAccess(ownerId); } catch {}
+  if (access) {
     const rows = await db().unsafe(
       "select id,sandbox_id,environment_id from public.skysource_agent_runtimes where owner_id=$1 and sandbox_id is not null",
       [ownerId],
     );
     for (const row of rows) {
       try {
-        const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: String(tokens.access_token), environmentId: String(row.environment_id) });
+        const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: String(row.environment_id) });
         await sandbox.destroy();
       } catch {
         // The sandbox may already have expired or been removed by Railway.
       }
     }
+    try {
+      const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: access.environmentId });
+      for (const checkpoint of checkpoints.filter((item) => item.key.startsWith("skysource-agent-"))) {
+        await Sandbox.deleteCheckpoint(checkpoint.id, { token: access.accessToken, environmentId: access.environmentId }).catch(() => {});
+      }
+    } catch {}
   }
   await db().unsafe("update public.skysource_tasks set status='failed',error='Railway connection removed',lease_until=null,updated_at=now() where owner_id=$1 and status in ('queued','running')", [ownerId]);
   await db().unsafe("delete from public.skysource_agent_runtimes where owner_id=$1", [ownerId]);
