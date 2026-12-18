@@ -92,3 +92,13 @@ Deno.test("Sandbox concurrency is enforced at Railway environment scope", async 
   assertStringIncludes(source, "where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4)");
   assertStringIncludes(source, "last_heartbeat_at>now()-interval '6 minutes'");
 });
+
+
+Deno.test("Sandbox capacity queues agent tasks without burning retry attempts", async () => {
+  const railway = await Deno.readTextFile("supabase/functions/skysource-runtime/railway.ts");
+  const agent = await Deno.readTextFile("supabase/functions/skysource-runtime/agent.ts");
+  assertStringIncludes(railway, 'status: "capacity"');
+  assertStringIncludes(railway, "skysource-env:");
+  assertStringIncludes(agent, 'runtime.status === "capacity"');
+  assertStringIncludes(agent, '"waiting_capacity"');
+});
