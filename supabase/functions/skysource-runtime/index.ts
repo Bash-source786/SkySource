@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { authenticate, corsHeaders, db, json, vaultSecret } from "./db.ts";
-import { completeRailwayOAuth, ensureRailwayOAuthClient, startRailwayOAuth, railwayConnection, listRailwayProjects, selectRailwayEnvironment, disconnectRailway, destroyRuntime } from "./railway.ts";
+import { completeRailwayOAuth, startRailwayOAuth, railwayConnection, listRailwayProjects, selectRailwayEnvironment, disconnectRailway, destroyRuntime } from "./railway.ts";
 import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch, browserActionForUser, latestAgentTask, latestTerminalSession } from "./agent.ts";
 
 function routeName(url: URL) {
@@ -113,12 +113,6 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === "GET" && route === "railway/callback") {
       return await completeRailwayOAuth(url);
-    }
-
-    if (req.method === "POST" && route === "worker/oauth-check") {
-      if (!await workerAuthorized(req)) return json({ error: "Unauthorized worker request." }, 401);
-      const result = await ensureRailwayOAuthClient();
-      return json({ ok: true, registered: true, ...result });
     }
 
     if (req.method === "POST" && route === "worker") {
