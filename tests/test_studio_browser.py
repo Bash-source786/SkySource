@@ -133,6 +133,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             self.assertEqual(page.locator("#projectName").inner_text(), "Research Engineer")
             page.locator("#modelSelect").select_option("deepseek/deepseek-chat")
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer' && row.model_name==='deepseek/deepseek-chat')", timeout=10000)
+            page.locator("#settingsClose").click()
 
             page.evaluate("""() => {
               const project = window.SkySourceStudio.getCurrent();
