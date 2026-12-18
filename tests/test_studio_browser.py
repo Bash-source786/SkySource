@@ -163,6 +163,22 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             mobile.locator("#newProject").click()
             mobile.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Phone agent')", timeout=10000)
             mobile.close()
+
+            tablet = context.new_page()
+            tablet.set_viewport_size({"width": 768, "height": 1024})
+            tablet.route(
+                "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
+                lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
+            )
+            tablet.on("pageerror", lambda error: errors.append(str(error)))
+            tablet.goto(url, wait_until="domcontentloaded")
+            tablet.wait_for_selector("#projectList .project-item")
+            self.assertLessEqual(
+                tablet.evaluate("document.documentElement.scrollWidth"),
+                768,
+                "Horizontal overflow at 768px tablet width",
+            )
+            tablet.close()
             context.close()
             browser.close()
         self.assertEqual(errors, [], "Browser runtime raised JavaScript errors: " + "; ".join(errors))
