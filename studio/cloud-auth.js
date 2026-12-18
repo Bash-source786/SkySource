@@ -1,0 +1,142 @@
+/* SkySource cloud identity and cross-device project sync. */
+(() => {
+  const SUPABASE_URL = "https://vemddzmdagamlvbiorvq.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_XsLp4pxDieJwV3F9M_5tpQ_hd4nXCzF";
+  const client = window.supabase && window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+  const $ = id => document.getElementById(id);
+  if (!client) { $("cloudStatus").textContent = "Cloud sign-in could not load. Refresh the page."; return; }
+  let user = null, lastUserId = null, timer = null, signupMode = false, syncing = false;
+  const uuid = () => crypto.randomUUID();
+  function status(value) { $("cloudStatus").textContent = value; }
+  function showError(value) { $("authError").textContent = value || ""; }
+  function refreshAccount() {
+    $("accountOpen").textContent = user ? (user.email || "Account") : "Sign in";
+    $("authSignOut").classList.toggle("hidden", !user);
+    $("authMode").classList.toggle("hidden", !!user);
+    $("authSubmit").classList.toggle("hidden", !!user);
+    $("authEmail").disabled = !!user;
+    $("authPassword").disabled = !!user;
+    $("accountTitle").textContent = user ? "You're signed in." : "Your workspace, everywhere.";
+    if (!user) status("Projects are stored on this device until you sign in.");
+  }
+  async function pullProjects(owner) {
+    const {data:workspaces,error} = await client.from("skysource_workspaces").select("id,name,created_at").eq("owner_id",owner).order("created_at",{ascending:true});
+    if (error) throw error;
+    const result = [];
+    for (const w of (workspaces || [])) {
+      const [agentsR,convR,filesR] = await Promise.all([
+        client.from("skysource_agents").select("id,name,instructions,model_provider,model_name").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
+        client.from("skysource_conversations").select("id,title").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
+        client.from("skysource_files").select("path,content").eq("workspace_id",w.id).eq("owner_id",owner)
+      ]);
+      if (agentsR.error) throw agentsR.error;
+      if (convR.error) throw convR.error;
+      if (filesR.error) throw filesR.error;
+      const agent = agentsR.data && agentsR.data[0], conv = convR.data && convR.data[0];
+      let messages = [];
+      if (conv) {
+        const m = await client.from("skysource_messages").select("id,role,content,created_at").eq("conversation_id",conv.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(500);
+        if (m.error) throw m.error;
+        messages = m.data || [];
+      }
+      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,conversationId:conv&&conv.id});
+    }
+    return result;
+  }
+  async function syncProject(p) {
+    if (!user) return;
+    p.agentId = p.agentId || uuid();
+    p.conversationId = p.conversationId || uuid();
+    const owner_id = user.id;
+    let cfg = {};
+    try { cfg = JSON.parse(localStorage.getItem("skysource.studio.settings.v1") || "{}"); } catch {}
+    const rows = [
+      ["skysource_workspaces",{id:p.id,owner_id,name:String(p.name||"Untitled project").slice(0,80),updated_at:new Date().toISOString()},"id"],
+      ["skysource_agents",{id:p.agentId,workspace_id:p.id,owner_id,name:String(p.agentName||"SkySource Agent").slice(0,60),instructions:p.agentInstructions||"",model_provider:p.modelProvider||cfg.provider||"openrouter",model_name:p.modelName||cfg.model||"openrouter/free"},"id"],
+      ["skysource_conversations",{id:p.conversationId,workspace_id:p.id,agent_id:p.agentId,owner_id,title:"Project conversation"},"id"]
+    ];
+    for (const [table,row,key] of rows) { const {error}=await client.from(table).upsert(row,{onConflict:key}); if(error)throw error; }
+    const {data:oldFiles,error:oldError}=await client.from("skysource_files").select("path").eq("workspace_id",p.id).eq("owner_id",owner_id);
+    if(oldError)throw oldError;
+    const wanted=new Set(Object.keys(p.files||{}));
+    const stale=(oldFiles||[]).map(f=>f.path).filter(path=>!wanted.has(path));
+    if(stale.length){const {error}=await client.from("skysource_files").delete().eq("workspace_id",p.id).eq("owner_id",owner_id).in("path",stale);if(error)throw error;}
+    const fileRows=Object.entries(p.files||{}).map(([path,content])=>({workspace_id:p.id,owner_id,path,content:String(content)}));
+    if(fileRows.length){const {error}=await client.from("skysource_files").upsert(fileRows,{onConflict:"workspace_id,path"});if(error)throw error;}
+    const messageRows=(p.messages||[]).map(m=>({id:m.id||(m.id=uuid()),conversation_id:p.conversationId,workspace_id:p.id,owner_id,role:["user","assistant","system","tool"].includes(m.role)?m.role:"assistant",content:String(m.content||""),created_at:m.created_at||new Date().toISOString()}));
+    if(messageRows.length){const {error}=await client.from("skysource_messages").upsert(messageRows,{onConflict:"id"});if(error)throw error;}
+  }
+  async function syncAll() {
+    if(!user||syncing)return;
+    syncing=true; status("Saving your cloud workspace…");
+    try {
+      for(const p of window.SkySourceStudio.getProjects()) await syncProject(p);
+      status("Synced · available on your other devices");
+    } catch(e) {
+      status("Sync needs attention: "+(e.message||"unknown error"));
+      console.error("SkySource sync error",e);
+    } finally { syncing=false; }
+  }
+  async function handleSession(session) {
+    const next=session && session.user || null, id=next && next.id || null;
+    user=next; refreshAccount();
+    if(id===lastUserId)return;
+    lastUserId=id;
+    if(!next){window.SkySourceStudio.applyCloudProjects("",[]);return;}
+    status("Loading your cloud workspace…");
+    try {
+      const remote=await pullProjects(next.id);
+      window.SkySourceStudio.applyCloudProjects(next.id,remote);
+      await syncAll();
+    } catch(e) {
+      status("Cloud connection error: "+(e.message||"unknown error"));
+      showError(e.message||"Could not load cloud projects.");
+    }
+  }
+  $("accountOpen").addEventListener("click",()=>{$("accountModal").classList.remove("hidden");showError("");});
+  $("accountClose").addEventListener("click",()=>$("accountModal").classList.add("hidden"));
+  $("accountModal").addEventListener("click",e=>{if(e.target===$("accountModal"))$("accountModal").classList.add("hidden");});
+  $("authMode").addEventListener("click",()=>{
+    signupMode=!signupMode;
+    $("authMode").textContent=signupMode?"I already have an account":"Create an account";
+    $("authSubmit").textContent=signupMode?"Create account":"Sign in";
+    $("authPassword").autocomplete=signupMode?"new-password":"current-password";
+    showError("");
+  });
+  $("authSubmit").addEventListener("click",async()=>{
+    showError("");
+    const email=$("authEmail").value.trim(),password=$("authPassword").value;
+    if(!email||!password){showError("Enter your email and password.");return;}
+    if(password.length<8){showError("Use a password with at least 8 characters.");return;}
+    $("authSubmit").disabled=true;
+    try {
+      if(signupMode){
+        const {data,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
+        if(error)throw error;
+        if(!data.session){showError("Check your email for a confirmation link, then return here and sign in.");return;}
+      } else {
+        const {error}=await client.auth.signInWithPassword({email,password});
+        if(error)throw error;
+      }
+      $("accountModal").classList.add("hidden");
+    } catch(e) { showError(e.message||"Authentication failed."); }
+    finally { $("authSubmit").disabled=false; $("authSubmit").textContent=signupMode?"Create account":"Sign in"; }
+  });
+  $("authSignOut").addEventListener("click",async()=>{
+    const {error}=await client.auth.signOut();
+    if(error)showError(error.message);else $("accountModal").classList.add("hidden");
+  });
+  window.addEventListener("skysource:changed",()=>{
+    if(!user)return;
+    clearTimeout(timer);
+    timer=setTimeout(syncAll,1200);
+  });
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&user)syncAll();});
+  client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>handleSession(session),0);});
+  client.auth.getSession().then(({data,error})=>{
+    if(error){status("Auth unavailable: "+error.message);return;}
+    handleSession(data.session);
+  });
+})();
