@@ -7,7 +7,7 @@
   });
   const $ = id => document.getElementById(id);
   if (!client) { $("cloudStatus").textContent = "Cloud sign-in could not load. Refresh the page."; return; }
-  let user = null, lastUserId = null, timer = null, signupMode = false, syncing = false, syncQueued = false;
+  let user = null, lastUserId = null, timer = null, signupMode = false, signupEnabled = true, syncing = false, syncQueued = false;
   const uuid = () => crypto.randomUUID();
   function status(value) { $("cloudStatus").textContent = value; }
   function showError(value) { $("authError").textContent = value || ""; }
@@ -18,11 +18,13 @@
       if (!response.ok) throw new Error("Could not check sign-up settings.");
       const settings = await response.json();
       if (settings.disable_signup === true) {
-        $("authMode").classList.add("hidden");
+        signupEnabled = false;
+        refreshAccount();
         notice.textContent = "New account registration is currently disabled for this Supabase project.";
         notice.classList.remove("hidden");
       } else if (settings.external?.email === false) {
-        $("authMode").classList.add("hidden");
+        signupEnabled = false;
+        refreshAccount();
         notice.textContent = "Email sign-in is disabled for this Supabase project.";
         notice.classList.remove("hidden");
       } else if (settings.mailer_autoconfirm !== true) {
@@ -37,7 +39,7 @@
   function refreshAccount() {
     $("accountOpen").textContent = user ? (user.email || "Account") : "Sign in";
     $("authSignOut").classList.toggle("hidden", !user);
-    $("authMode").classList.toggle("hidden", !!user);
+    $("authMode").classList.toggle("hidden", !!user || !signupEnabled);
     $("authSubmit").classList.toggle("hidden", !!user);
     $("authEmail").disabled = !!user;
     $("authPassword").disabled = !!user;
