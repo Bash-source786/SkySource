@@ -32,3 +32,9 @@ jobs:
           node --check studio/app.js
           node --check studio/cloud-auth.js
           node --check studio/runtime.js
+      - name: Smoke test the deployed Supabase runtime
+        run: |
+          response="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://vemddzmdagamlvbiorvq.supabase.co/functions/v1/skysource-runtime/health)"
+          echo "$response"
+          echo "$response" | grep -q '"ok":true'
+          echo "$response" | grep -q '"databaseConfigured":true'
