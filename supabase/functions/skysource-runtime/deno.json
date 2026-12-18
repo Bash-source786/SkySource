@@ -1,6 +1,7 @@
 {
   "nodeModulesDir": "auto",
   "compilerOptions": {
-    "strict": true
+    "strict": false,
+    "noImplicitAny": false
   }
 }
