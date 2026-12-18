@@ -1,0 +1,32 @@
+name: SkySource Cloud Runtime
+on:
+  push:
+    branches: [main, railway-sandbox-runtime]
+    paths:
+      - "supabase/functions/skysource-runtime/**"
+      - "supabase/migrations/**"
+      - "tests/runtime_security_test.ts"
+      - ".github/workflows/runtime.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/functions/skysource-runtime/**"
+      - "supabase/migrations/**"
+      - "tests/runtime_security_test.ts"
+      - ".github/workflows/runtime.yml"
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check the Edge Function and SDKs
+        run: deno check supabase/functions/skysource-runtime/index.ts
+      - name: Test runtime path and encoding guards
+        run: deno test tests/runtime_security_test.ts
+      - name: Check existing Studio scripts
+        run: |
+          node --check studio/app.js
+          node --check studio/cloud-auth.js
