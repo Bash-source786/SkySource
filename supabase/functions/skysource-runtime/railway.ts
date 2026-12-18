@@ -232,12 +232,12 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
         const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: access.environmentId });
         await sandbox.refresh();
         if (sandbox.status === "RUNNING" || sandbox.status === "SLEEPING" || sandbox.status === "CREATING") {
-          if (sandbox.status === "RUNNING") await sandbox.heartbeat();
+          if (sandbox.status === "RUNNING" || sandbox.status === "SLEEPING") await sandbox.heartbeat();
           await db().unsafe(
             "update public.skysource_agent_runtimes set status=$1,region=$2,last_heartbeat_at=now(),updated_at=now() where id=$3 and owner_id=$4",
-            [String(sandbox.status).toLowerCase(), sandbox.region || null, row.id, ownerId],
+            [(sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase()), sandbox.region || null, row.id, ownerId],
           );
-          return { ...row, status: String(sandbox.status).toLowerCase() };
+          return { ...row, status: sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase() };
         }
       } catch {
         // Missing or expired sandboxes are recreated from the durable files in Supabase.
@@ -268,7 +268,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
     if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
     const rows = await db().unsafe(
       "update public.skysource_agent_runtimes set sandbox_id=$1,region=$2,status=$3,last_heartbeat_at=now(),updated_at=now() where id=$4 and owner_id=$5 returning *",
-      [String(sandbox.id), sandbox.region || null, String(sandbox.status || "CREATING").toLowerCase(), reservation.row.id, ownerId],
+      [String(sandbox.id), sandbox.region || null, (sandbox.status === "CREATING" || !sandbox.status ? "provisioning" : String(sandbox.status).toLowerCase()), reservation.row.id, ownerId],
     );
     return rows[0];
   } catch (error) {
@@ -344,7 +344,7 @@ export async function shellPoll(ownerId: string, runtimeId: string, sessionName:
   const response = await fetch(target, { headers: { authorization: "Bearer " + session.token } });
   const text = await response.text();
   if (!response.ok) throw new Error(text.slice(0, 240) || "Could not read terminal output (" + response.status + ").");
-  const records = text.split("\\n").filter(Boolean).flatMap((line) => {
+  const records = text.split("\n").filter(Boolean).flatMap((line) => {
     try { return [JSON.parse(line)]; } catch { return []; }
   });
   return { records, nextSeq: records.reduce((n, r) => Math.max(n, Number(r.seq || n)), fromSeq) };
