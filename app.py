@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import httpx
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -16,6 +16,14 @@ DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok
 DB = DATA / "skysource.db"
 app = FastAPI(title="SkySource", version="0.1.0")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+
+ACCESS_TOKEN = os.getenv("SKYSOURCE_ACCESS_TOKEN", "").strip()
+@app.middleware("http")
+async def access_control(request:Request, call_next):
+    if ACCESS_TOKEN and request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        if request.headers.get("authorization","") != "Bearer "+ACCESS_TOKEN:
+            return JSONResponse({"detail":"Authentication required."},status_code=401)
+    return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
 SOCKETS: dict[str, set[WebSocket]] = {}
 
@@ -286,6 +294,8 @@ async def run_agent(tid,pid,aid,prompt):
 
 @app.websocket("/ws/{pid}")
 async def websocket(ws:WebSocket,pid:str):
+    if ACCESS_TOKEN and ws.query_params.get("token") != ACCESS_TOKEN:
+        await ws.close(code=4401); return
     workspace(pid); await ws.accept(); SOCKETS.setdefault(pid,set()).add(ws)
     try:
         while True: await ws.receive_text()
