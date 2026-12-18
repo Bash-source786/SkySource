@@ -615,16 +615,27 @@ export async function pollTerminal(ownerId: string, terminalId: string) {
   const row = await ownedTerminal(ownerId, terminalId);
   const result = await shellPoll(ownerId, String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
   const exit = result.records.find((r: any) => r.type === "exit");
+  const shouldSync = Boolean(exit) || !row.last_sync_at || Date.now() - new Date(row.last_sync_at).getTime() > 10000;
+  if (shouldSync) {
+    try {
+      const connected = await runtimeSandbox(ownerId, String(row.runtime_id));
+      await syncWorkspaceToDb(ownerId, String(row.workspace_id), connected.sandbox);
+    } catch {
+      // A sandbox that has already expired cannot contain newer files than the last successful sync.
+    }
+  }
   await db().unsafe(
-    "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$4 and owner_id=$5",
-    [result.nextSeq, exit ? "exited" : "running", exit ? Number(exit.exitCode) : null, terminalId, ownerId],
+    "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,last_sync_at=case when $4 then now() else last_sync_at end,ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$5 and owner_id=$6",
+    [result.nextSeq, exit ? "exited" : "running", exit ? Number(exit.exitCode) : null, shouldSync, terminalId, ownerId],
   );
   return { ...result, status: exit ? "exited" : "running" };
 }
 
 export async function inputTerminal(ownerId: string, terminalId: string, input: string, close = false) {
   const row = await ownedTerminal(ownerId, terminalId);
-  return await shellInput(ownerId, String(row.runtime_id), String(row.session_name), input, close);
+  const result = await shellInput(ownerId, String(row.runtime_id), String(row.session_name), input, close);
+  await db().unsafe("update public.skysource_terminal_sessions set last_input_at=now(),updated_at=now() where id=$1 and owner_id=$2", [terminalId, ownerId]);
+  return result;
 }
 
 export async function killTerminal(ownerId: string, terminalId: string) {
@@ -635,6 +646,43 @@ export async function killTerminal(ownerId: string, terminalId: string) {
     [terminalId, ownerId],
   );
   return result;
+}
+
+
+async function maintainTerminalSessions() {
+  const active = await db().unsafe(
+    "select * from public.skysource_terminal_sessions where status='running' and last_input_at>now()-interval '15 minutes' order by last_input_at desc limit 5",
+  );
+  const idle = await db().unsafe(
+    "select * from public.skysource_terminal_sessions where status='running' and last_input_at<=now()-interval '15 minutes' order by last_input_at asc limit 5",
+  );
+  let maintained = 0;
+  for (const row of active) {
+    try {
+      const connected = await runtimeSandbox(String(row.owner_id), String(row.runtime_id));
+      if (connected.sandbox.status === "RUNNING") await connected.sandbox.heartbeat();
+      const result = await shellPoll(String(row.owner_id), String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
+      const exit = result.records.find((r: any) => r.type === "exit");
+      const shouldSync = Boolean(exit) || !row.last_sync_at || Date.now() - new Date(row.last_sync_at).getTime() > 45000;
+      if (shouldSync) await syncWorkspaceToDb(String(row.owner_id), String(row.workspace_id), connected.sandbox);
+      await db().unsafe(
+        "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,last_sync_at=case when $4 then now() else last_sync_at end,ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$5",
+        [result.nextSeq, exit ? "exited" : "running", exit ? Number(exit.exitCode) : null, shouldSync, row.id],
+      );
+      maintained++;
+    } catch {
+      await db().unsafe("update public.skysource_terminal_sessions set status='expired',ended_at=now(),updated_at=now() where id=$1", [row.id]);
+    }
+  }
+  for (const row of idle) {
+    try {
+      await shellKill(String(row.owner_id), String(row.runtime_id), String(row.session_name), "TERM");
+      const connected = await runtimeSandbox(String(row.owner_id), String(row.runtime_id));
+      await syncWorkspaceToDb(String(row.owner_id), String(row.workspace_id), connected.sandbox);
+    } catch {}
+    await db().unsafe("update public.skysource_terminal_sessions set status='expired',ended_at=now(),updated_at=now() where id=$1", [row.id]);
+  }
+  return { maintained, expired: idle.length };
 }
 
 export async function runWorkerBatch() {
