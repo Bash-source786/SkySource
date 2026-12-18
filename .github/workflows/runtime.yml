@@ -37,4 +37,7 @@ jobs:
           response="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://vemddzmdagamlvbiorvq.supabase.co/functions/v1/skysource-runtime/health)"
           echo "$response"
           echo "$response" | grep -q '"ok":true'
-          echo "$response" | grep -q '"databaseConfigured":true'
+          echo "$response" | grep -q '"schemaReady":true'
+          echo "$response" | grep -q '"workerScheduled":true'
+          echo "$response" | grep -q '"vaultReady":true'
+          echo "$response" | grep -q '"taskStateReady":true'
