@@ -224,4 +224,3 @@ grant select on
   public.skysource_usage_ledger
 to authenticated;
 
-grant usage, select on all sequences in schema public to authenticated;
