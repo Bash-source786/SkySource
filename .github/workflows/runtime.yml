@@ -30,3 +30,4 @@ jobs:
         run: |
           node --check studio/app.js
           node --check studio/cloud-auth.js
+          node --check studio/runtime.js
