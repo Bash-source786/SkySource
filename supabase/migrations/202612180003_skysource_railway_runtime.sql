@@ -139,3 +139,55 @@ create index if not exists skysource_terminal_sessions_owner_updated_idx
 
 -- Provider credentials and Railway OAuth tokens remain server-only.
 revoke all on public.skysource_provider_credentials from anon, authenticated;
+
+
+create extension if not exists pgcrypto;
+
+create index if not exists skysource_terminal_sessions_worker_idx
+  on public.skysource_terminal_sessions(status, last_input_at);
+create index if not exists skysource_terminal_sessions_agent_latest_idx
+  on public.skysource_terminal_sessions(owner_id, agent_id, status, created_at desc);
+
+-- Generate server-only secrets once. Railway OAuth client credentials are registered
+-- lazily on first connect and stored in Vault by the Edge Function.
+do $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'skysource_encryption_key') then
+    perform vault.create_secret(
+      encode(gen_random_bytes(32), 'base64'),
+      'skysource_encryption_key',
+      'SkySource AES-256-GCM key for encrypted provider and Railway credentials'
+    );
+  end if;
+  if not exists (select 1 from vault.secrets where name = 'skysource_worker_secret') then
+    perform vault.create_secret(
+      encode(gen_random_bytes(32), 'base64'),
+      'skysource_worker_secret',
+      'SkySource private cron-to-worker authentication secret'
+    );
+  end if;
+end
+$$;
+
+-- A minute scheduler drives durable work. The Edge Function verifies the Vault
+-- secret before processing any task; no service-role key is sent in the request.
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'skysource-agent-worker';
+
+select cron.schedule(
+  'skysource-agent-worker',
+  '* * * * *',
+  $job$
+    select net.http_post(
+      url := 'https://vemddzmdagamlvbiorvq.supabase.co/functions/v1/skysource-runtime/worker',
+      headers := jsonb_build_object(
+        'content-type', 'application/json',
+        'x-skysource-worker-secret',
+        (select decrypted_secret from vault.decrypted_secrets where name = 'skysource_worker_secret' limit 1)
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 120000
+    );
+  $job$
+);
