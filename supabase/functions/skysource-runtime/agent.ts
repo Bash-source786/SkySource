@@ -371,7 +371,7 @@ async function initialHistory(task: Record<string, unknown>, agent: Record<strin
 async function claimTask() {
   return await db().begin(async (tx) => {
     const rows = await tx.unsafe(
-      "select * from public.skysource_tasks where status in ('queued','running') and run_after<=now() and (lease_until is null or lease_until<now()) and cancel_requested_at is null order by created_at for update skip locked limit 1",
+      "select t.* from public.skysource_tasks t where t.status in ('queued','running') and t.run_after<=now() and (t.lease_until is null or t.lease_until<now()) and t.cancel_requested_at is null and not exists (select 1 from public.skysource_tasks x where x.owner_id=t.owner_id and x.agent_id=t.agent_id and x.id<>t.id and x.status='running' and x.lease_until>now()) order by t.created_at for update of t skip locked limit 1",
     );
     if (!rows.length) return null;
     const task = rows[0];
