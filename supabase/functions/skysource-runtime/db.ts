@@ -143,3 +143,20 @@ export function safeCwd(cwd: string): string {
   }
   return value;
 }
+
+
+export function safeModelEndpoint(input: string): string {
+  const value = String(input || "").trim();
+  if (!value || value.length > 300) throw new Error("Enter a valid HTTPS model endpoint.");
+  let parsed: URL;
+  try { parsed = new URL(value); } catch { throw new Error("Enter a valid HTTPS model endpoint."); }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  const ipLiteral = host.startsWith("[") || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+  const localHost = host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+    host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".home.arpa");
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash ||
+      ipLiteral || localHost || !host.includes(".")) {
+    throw new Error("Model endpoints must be public HTTPS URLs. Local, private-network, IP-literal and credential-bearing URLs are blocked.");
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
