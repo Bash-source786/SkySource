@@ -287,9 +287,8 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       try {
         const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: access.environmentId });
         await sandbox.refresh();
-        if (sandbox.status === "RUNNING" || sandbox.sleeping || sandbox.status === "CREATING") {
-          if (sandbox.sleeping) { await sandbox.exec("pwd"); await sandbox.refresh(); }
-          if (sandbox.status === "RUNNING") await sandbox.heartbeat();
+        if (sandbox.status === "RUNNING" || sandbox.status === "CREATING") {
+          if (sandbox.status === "RUNNING") { await sandbox.exec("pwd"); await sandbox.heartbeat(); }
           await db().unsafe(
             "update public.skysource_agent_runtimes set status=$1,region=$2,last_heartbeat_at=now(),updated_at=now() where id=$3 and owner_id=$4",
             [(sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase()), sandbox.region || null, row.id, ownerId],
