@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'studio/**'
+      - 'tests/test_studio_*.py'
       - 'render.yaml'
       - '.github/workflows/studio.yml'
   pull_request:
