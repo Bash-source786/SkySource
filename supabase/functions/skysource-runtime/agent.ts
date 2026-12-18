@@ -136,8 +136,14 @@ async function saveMessage(task: Record<string, any>, role: string, content: str
 
 async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: any) {
   await sandbox.files.mkdir("/workspace");
+  const manifestPath = "/workspace/.skysource-sync-manifest.json";
+  let manifest: Array<{ path: string; updated_at: string }> = [];
+  try {
+    if (await sandbox.files.exists(manifestPath)) manifest = JSON.parse(await sandbox.files.read(manifestPath));
+  } catch { manifest = []; }
+  const base = new Map((Array.isArray(manifest) ? manifest : []).map((item) => [String(item.path), String(item.updated_at || "")]));
   const files = await db().unsafe(
-    "select path,content from public.skysource_files where owner_id=$1 and workspace_id=$2 order by path",
+    "select path,content,updated_at from public.skysource_files where owner_id=$1 and workspace_id=$2 and deleted_at is null order by path",
     [ownerId, workspaceId],
   );
   let total = 0;
@@ -146,20 +152,26 @@ async function hydrateWorkspace(ownerId: string, workspaceId: string, sandbox: a
     const content = String(file.content || "");
     total += new TextEncoder().encode(content).length;
     if (total > 5_000_000) throw new Error("This project is too large to hydrate into a free cloud computer (5 MB text limit).");
-    const parts = path.split("/");
-    let directory = "/workspace";
-    for (const part of parts.slice(0, -1)) {
-      directory += "/" + part;
-      if (!await sandbox.files.exists(directory).catch(() => false)) await sandbox.files.mkdir(directory).catch(() => {});
+    const absolute = "/workspace/" + path;
+    const exists = await sandbox.files.exists(absolute).catch(() => false);
+    if (!base.has(path) && !exists) {
+      const parts = path.split("/");
+      let directory = "/workspace";
+      for (const part of parts.slice(0, -1)) {
+        directory += "/" + part;
+        if (!await sandbox.files.exists(directory).catch(() => false)) await sandbox.files.mkdir(directory).catch(() => {});
+      }
+      await sandbox.files.write(absolute, content);
+      base.set(path, String(file.updated_at || new Date().toISOString()));
     }
-    await sandbox.files.write("/workspace/" + path, content);
   }
+  await sandbox.files.write(manifestPath, JSON.stringify([...base.entries()].map(([path, updated_at]) => ({ path, updated_at }))));
   return files.length;
 }
 
 async function syncWorkspaceToDb(ownerId: string, workspaceId: string, sandbox: any) {
-  const found: Array<{ path: string; content: string }> = [];
-  const ignored = new Set(["node_modules", ".git", ".cache", ".venv", "dist", "build", ".skysource-browser-profile", ".skysource-browser.py", ".skysource-browser-state.json", ".skysource-playwright-ready"]);
+  const found: Array<{ path: string; content: string; modTime: string }> = [];
+  const ignored = new Set(["node_modules", ".git", ".cache", ".venv", "dist", "build", ".skysource-browser-profile", ".skysource-browser.py", ".skysource-browser-state.json", ".skysource-playwright-ready", ".skysource-sync-manifest.json"]);
   let total = 0;
   async function walk(directory: string, relative: string) {
     if (found.length >= 200 || total >= 5_000_000) return;
@@ -180,7 +192,7 @@ async function syncWorkspaceToDb(ownerId: string, workspaceId: string, sandbox: 
           const bytes = new TextEncoder().encode(content).length;
           if (total + bytes > 5_000_000) continue;
           total += bytes;
-          found.push({ path, content });
+          found.push({ path, content, modTime: String(entry.modTime || "") });
         } catch {
           // Binary, inaccessible, or transient files are not copied into the text workspace.
         }
@@ -188,26 +200,90 @@ async function syncWorkspaceToDb(ownerId: string, workspaceId: string, sandbox: 
     }
   }
   await walk("/workspace", "");
-  const old = await db().unsafe(
-    "select path from public.skysource_files where owner_id=$1 and workspace_id=$2",
+  const manifestPath = "/workspace/.skysource-sync-manifest.json";
+  let manifest: Array<{ path: string; updated_at: string }> = [];
+  try { manifest = JSON.parse(await sandbox.files.read(manifestPath)); } catch { manifest = []; }
+  const base = new Map((Array.isArray(manifest) ? manifest : []).map((item) => [String(item.path), Date.parse(String(item.updated_at || "")) || 0]));
+  const remoteRows = await db().unsafe(
+    "select path,content,updated_at,deleted_at from public.skysource_files where owner_id=$1 and workspace_id=$2",
     [ownerId, workspaceId],
   );
-  const wanted = new Set(found.map((f) => f.path));
-  for (const row of old) {
-    if (!wanted.has(String(row.path))) {
-      await db().unsafe(
-        "delete from public.skysource_files where owner_id=$1 and workspace_id=$2 and path=$3",
-        [ownerId, workspaceId, row.path],
-      );
+  const remote = new Map(remoteRows.map((row: any) => [String(row.path), row]));
+  const local = new Map(found.map((file) => [file.path, file]));
+  const paths = new Set([...base.keys(), ...remote.keys(), ...local.keys()]);
+  let conflicts = 0;
+  const stamp = () => new Date().toISOString();
+  async function writeSandboxFile(path: string, content: string) {
+    const parts = path.split("/");
+    let directory = "/workspace";
+    for (const part of parts.slice(0, -1)) {
+      directory += "/" + part;
+      if (!await sandbox.files.exists(directory).catch(() => false)) await sandbox.files.mkdir(directory).catch(() => {});
     }
+    await sandbox.files.write("/workspace/" + path, content);
   }
-  for (const file of found) {
+  async function upsertFile(path: string, content: string) {
     await db().unsafe(
-      "insert into public.skysource_files(owner_id,workspace_id,path,content,updated_at) values($1,$2,$3,$4,now()) on conflict(workspace_id,path) do update set content=excluded.content,updated_at=now()",
-      [ownerId, workspaceId, file.path, file.content],
+      "insert into public.skysource_files(owner_id,workspace_id,path,content,updated_at,deleted_at) values($1,$2,$3,$4,now(),null) on conflict(workspace_id,path) do update set content=excluded.content,updated_at=now(),deleted_at=null",
+      [ownerId, workspaceId, path, content],
     );
   }
-  return { files: found.length, bytes: total };
+  async function softDelete(path: string) {
+    await db().unsafe(
+      "update public.skysource_files set deleted_at=now(),updated_at=now() where owner_id=$1 and workspace_id=$2 and path=$3 and deleted_at is null",
+      [ownerId, workspaceId, path],
+    );
+  }
+  async function saveConflict(path: string, content: string, label: string) {
+    const conflictPath = path.slice(0, 170) + ".conflict-" + label + "-" + Date.now();
+    await writeSandboxFile(conflictPath, content);
+    await upsertFile(conflictPath, content);
+    conflicts++;
+  }
+  for (const path of paths) {
+    const baseTime = base.get(path) || 0;
+    const remoteRow: any = remote.get(path);
+    const localFile = local.get(path);
+    const remoteTime = remoteRow ? Date.parse(remoteRow.updated_at || "") || 0 : 0;
+    if (remoteRow?.deleted_at) {
+      const deletedAt = Date.parse(remoteRow.deleted_at) || remoteTime;
+      if (localFile && (Date.parse(localFile.modTime) || 0) > deletedAt) {
+        await upsertFile(path, localFile.content);
+      } else if (localFile) {
+        await sandbox.files.remove("/workspace/" + path).catch(() => {});
+      }
+      continue;
+    }
+    if (remoteRow && localFile) {
+      const localTime = Date.parse(localFile.modTime) || 0;
+      const localChanged = baseTime ? localTime > baseTime : true;
+      const remoteChanged = baseTime ? remoteTime > baseTime : true;
+      if (localChanged && remoteChanged && remoteTime > localTime) {
+        await saveConflict(path, localFile.content, "local");
+        await writeSandboxFile(path, String(remoteRow.content || ""));
+      } else if (localChanged && remoteChanged && localTime > remoteTime) {
+        await saveConflict(path, String(remoteRow.content || ""), "remote");
+        await upsertFile(path, localFile.content);
+      } else if (localChanged) {
+        await upsertFile(path, localFile.content);
+      } else if (remoteChanged) {
+        await writeSandboxFile(path, String(remoteRow.content || ""));
+      }
+      continue;
+    }
+    if (remoteRow && !localFile) {
+      if (baseTime && remoteTime <= baseTime) await softDelete(path);
+      // A file created on another device after this sandbox snapshot is preserved.
+      continue;
+    }
+    if (!remoteRow && localFile) await upsertFile(path, localFile.content);
+  }
+  const activeRows = await db().unsafe(
+    "select path,updated_at from public.skysource_files where owner_id=$1 and workspace_id=$2 and deleted_at is null order by path",
+    [ownerId, workspaceId],
+  );
+  await sandbox.files.write(manifestPath, JSON.stringify(activeRows.map((row: any) => ({ path: String(row.path), updated_at: String(row.updated_at) }))));
+  return { files: found.length, bytes: total, conflicts };
 }
 
 async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, task: Record<string, any>, state: Record<string, any>, args: Record<string, any>) {
