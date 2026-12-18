@@ -38,7 +38,7 @@ to the Redirect URLs allow-list. Do not change the project-wide Site URL because
 
 Railway OAuth client registration is automatic on the first connection. The server stores the confidential client credentials and each user's refresh token in Supabase Vault. Users do not need to create an OAuth application or paste a Railway token into SkySource.
 
-1. Enable Railway Sandboxes through Priority Boarding in the Railway workspace before connecting an agent computer.
+1. Railway Sandboxes are available on Railway plans that support sandbox usage; the account owner authorizes the specific project or projects SkySource may use.
 2. Sign in to SkySource and choose Connect Railway in Settings.
 3. Authorize the requested project access, then choose the Railway project and environment that should host the agent computers.
 
@@ -46,7 +46,7 @@ Each agent receives a separate sandbox. Sandboxes use isolated networking and ar
 
 ## Free usage and persistence
 
-SkySource requests 2 vCPU and 2 GB memory per sandbox, sleeps after 5 idle minutes and is destroyed after 10 idle minutes. It checkpoints the full filesystem and browser profile. The background worker restores from the latest checkpoint when a new sandbox is required. An old running process or terminal session is not resumed; users can start a new terminal. Project text files are separately synchronized to Supabase.
+SkySource requests 2 vCPU and 2 GB memory per sandbox, is automatically destroyed after 5 idle minutes on Railway Free/Trial workspaces. SkySource saves project files in Supabase and checkpoints the full filesystem; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its durable session while the sandbox is active. It checkpoints the full filesystem and browser profile. The background worker restores from the latest checkpoint when a new sandbox is required. An old running process or terminal session is not resumed; users can start a new terminal. Project text files are separately synchronized to Supabase.
 
 The Railway free Trial has a finite named-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per environment and evicts the oldest inactive SkySource checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
 
