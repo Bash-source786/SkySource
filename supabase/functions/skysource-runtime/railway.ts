@@ -38,6 +38,7 @@ async function oauthConfig() {
         scope: "openid email profile offline_access workspace:member project:member",
       }),
       signal: AbortSignal.timeout(20000),
+      redirect: "error",
     });
     const registration = await response.json().catch(() => ({}));
     if (!response.ok || !registration.client_id || !registration.client_secret) {
@@ -81,6 +82,7 @@ async function tokenRequest(body: Record<string, string>) {
       "content-type": "application/x-www-form-urlencoded",
     },
     body: new URLSearchParams(body),
+    redirect: "error",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.access_token) {
@@ -94,6 +96,7 @@ async function railwayGraphQL(accessToken: string, query: string, variables?: Re
     method: "POST",
     headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
     body: JSON.stringify({ query, variables }),
+    redirect: "error",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.errors?.length) {
@@ -156,6 +159,7 @@ export async function completeRailwayOAuth(url: URL): Promise<Response> {
     if (!tokens.refresh_token) throw new Error("Railway did not issue a refresh token. Reconnect and approve offline access.");
     const profileResponse = await fetch(RAILWAY_OAUTH + "/me", {
       headers: { authorization: "Bearer " + tokens.access_token },
+      redirect: "error",
     });
     const profile = await profileResponse.json().catch(() => ({}));
     if (!profileResponse.ok || !profile.sub) throw new Error("Could not verify the Railway account.");
@@ -415,6 +419,7 @@ async function shellSession(ownerId: string, runtimeId: string) {
     method: "POST",
     headers: { authorization: "Bearer " + result.accessToken, "content-type": "application/json" },
     body: JSON.stringify({ environmentId: result.row.environment_id, instanceId: result.row.sandbox_id, kind: "sandbox", scope: "shell" }),
+    redirect: "error",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.token || !data.baseUrl) throw new Error(String(data.error || data.message || "Could not connect to the cloud computer (" + response.status + ")."));
@@ -429,6 +434,7 @@ export async function shellStart(ownerId: string, runtimeId: string, command: st
     method: "POST",
     headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
     body: JSON.stringify({ command, cwd, wait: false, stdin, sessionName, maxOutputBytes: 65536 }),
+    redirect: "error",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 202) throw new Error(String(data.message || data.error || "Command could not start (" + response.status + ")."));
@@ -438,7 +444,7 @@ export async function shellStart(ownerId: string, runtimeId: string, command: st
 export async function shellPoll(ownerId: string, runtimeId: string, sessionName: string, fromSeq = 0) {
   const session = await shellSession(ownerId, runtimeId);
   const target = session.baseUrl + "/http/exec/" + encodeURIComponent(sessionName) + "/logs?fromSeq=" + Math.max(0, fromSeq);
-  const response = await fetch(target, { headers: { authorization: "Bearer " + session.token } });
+  const response = await fetch(target, { headers: { authorization: "Bearer " + session.token }, redirect: "error" });
   const text = await response.text();
   if (!response.ok) throw new Error(text.slice(0, 240) || "Could not read terminal output (" + response.status + ").");
   const records = text.split("\n").filter(Boolean).flatMap((line) => {
@@ -455,6 +461,7 @@ export async function shellInput(ownerId: string, runtimeId: string, sessionName
     method: "POST",
     headers: { authorization: "Bearer " + session.token, "content-type": "application/octet-stream" },
     body: input,
+    redirect: "error",
   });
   if (!response.ok) throw new Error((await response.text()).slice(0, 240) || "Could not send terminal input.");
   return { sent: true };
@@ -466,6 +473,7 @@ export async function shellKill(ownerId: string, runtimeId: string, sessionName:
     method: "POST",
     headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
     body: JSON.stringify({ signal }),
+    redirect: "error",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(String(data.message || data.error || "Could not stop terminal command."));
