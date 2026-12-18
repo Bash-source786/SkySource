@@ -37,7 +37,7 @@ def test_client_writes_cannot_forge_worker_or_secret_records():
 
 
 def test_every_owner_policy_uses_verified_auth_uid():
-    policies = re.findall(r"create policy skysource_[\\s\\S]*?;", SQL)
+    policies = re.findall(r"create policy\\b.*?;", SQL, re.S)
     assert policies
     for policy in policies:
         if "_owner_" in policy or "_user_insert" in policy:
