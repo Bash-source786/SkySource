@@ -9,6 +9,7 @@ Deno.test("Railway runtime migration provisions only additive SkySource infrastr
     "skysource_oauth_states",
   ]) assertStringIncludes(sql, table);
   assertStringIncludes(sql, "checkpoint_name text");
+  assertStringIncludes(sql, "add column if not exists deleted_at timestamptz");
   assertStringIncludes(sql, "checkpointed_at timestamptz");
   assertStringIncludes(sql, "checkpoint_pending boolean not null default false");
   assertStringIncludes(sql, "enable row level security");
