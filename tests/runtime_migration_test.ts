@@ -25,3 +25,19 @@ Deno.test("Railway runtime migration provisions only additive SkySource infrastr
   assert(!/\b(drop|truncate)\\s+(table|schema)\b/i.test(sql), "Migration must not drop or truncate user data.");
   assert(!/\b(alter|drop|truncate)\s+table\s+public\.(?!skysource_)[a-z_]+/i.test(sql), "Migration may only alter SkySource tables.");
 });
+
+
+Deno.test("Runtime foreign keys have supporting indexes", async () => {
+  const sql = await Deno.readTextFile("supabase/migrations/202612180004_skysource_runtime_fk_indexes.sql");
+  for (const index of [
+    "skysource_oauth_states_owner_idx",
+    "skysource_railway_connections_credential_owner_idx",
+    "skysource_agent_runtimes_workspace_owner_idx",
+    "skysource_agent_runtimes_agent_workspace_owner_idx",
+    "skysource_terminal_sessions_workspace_owner_idx",
+    "skysource_terminal_sessions_agent_workspace_owner_idx",
+    "skysource_terminal_sessions_runtime_workspace_owner_idx",
+    "skysource_terminal_sessions_task_workspace_owner_idx",
+  ]) assertStringIncludes(sql, index);
+  assert(!/\\b(drop|truncate)\\s+(table|schema)\\b/i.test(sql), "Index migration must not remove user data.");
+});
