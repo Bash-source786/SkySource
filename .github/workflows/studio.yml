@@ -1,6 +1,7 @@
 name: Studio checks
 on:
   push:
+    branches: [main]
     paths:
       - 'studio/**'
       - 'tests/test_studio_*.py'
@@ -12,6 +13,9 @@ on:
       - 'tests/test_studio_*.py'
       - 'render.yaml'
       - '.github/workflows/studio.yml'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   static-studio:
     runs-on: ubuntu-latest
