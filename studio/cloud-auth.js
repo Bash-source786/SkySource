@@ -129,7 +129,16 @@
         }else{
           mergedFiles[path]=p.files[path];
           mergedMeta[path]={updatedAt:localUpdated||remoteUpdated,lastSyncedAt:remoteUpdated};
-          if(localChanged)upsertRows.push({path,content:p.files[path]});
+          if(localChanged){
+            if(remoteChanged){
+              const conflictPath=path.slice(0,175)+".conflict-remote-"+Date.now();
+              mergedFiles[conflictPath]=remote.content;
+              mergedMeta[conflictPath]={updatedAt:Date.now(),lastSyncedAt:0};
+              upsertRows.push({path:conflictPath,content:remote.content});
+              conflicts.push(conflictPath);
+            }
+            upsertRows.push({path,content:p.files[path]});
+          }
         }
       }else if(localExists&&!remote){
         mergedFiles[path]=p.files[path];
