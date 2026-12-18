@@ -35,13 +35,19 @@
       if (convR.error) throw convR.error;
       if (filesR.error) throw filesR.error;
       const agent = agentsR.data && agentsR.data[0], conv = convR.data && convR.data[0];
+      let memory = null;
+      if(agent){
+        const memoryR = await client.from("skysource_memories").select("id,content").eq("agent_id",agent.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1);
+        if(memoryR.error)throw memoryR.error;
+        memory = memoryR.data && memoryR.data[0] || null;
+      }
       let messages = [];
       if (conv) {
         const m = await client.from("skysource_messages").select("id,role,content,created_at").eq("conversation_id",conv.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(500);
         if (m.error) throw m.error;
         messages = m.data || [];
       }
-      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,conversationId:conv&&conv.id});
+      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,memoryId:memory&&memory.id,agentMemory:memory&&memory.content,conversationId:conv&&conv.id});
     }
     return result;
   }
@@ -58,6 +64,9 @@
       ["skysource_conversations",{id:p.conversationId,workspace_id:p.id,agent_id:p.agentId,owner_id,title:"Project conversation"},"id"]
     ];
     for (const [table,row,key] of rows) { const {error}=await client.from(table).upsert(row,{onConflict:key}); if(error)throw error; }
+    p.memoryId = p.memoryId || uuid();
+    const {error:memoryError} = await client.from("skysource_memories").upsert({id:p.memoryId,workspace_id:p.id,agent_id:p.agentId,owner_id,content:String(p.agentMemory||"").slice(0,8000)},{onConflict:"id"});
+    if(memoryError)throw memoryError;
     const {data:oldFiles,error:oldError}=await client.from("skysource_files").select("path").eq("workspace_id",p.id).eq("owner_id",owner_id);
     if(oldError)throw oldError;
     const wanted=new Set(Object.keys(p.files||{}));
