@@ -78,6 +78,7 @@ class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
 class ProjectIn(BaseModel): name:str
 class TerminalIn(BaseModel): project_id:str="default"; command:str
+class BrowserNavigateIn(BaseModel): url:str
 
 @app.get("/",response_class=HTMLResponse)
 async def home(): return FileResponse(ROOT/"static/index.html")
@@ -290,6 +291,11 @@ async def websocket(ws:WebSocket,pid:str):
         while True: await ws.receive_text()
     except WebSocketDisconnect: SOCKETS[pid].discard(ws)
 
+@app.post("/api/browser/{pid}/navigate")
+async def browser_navigate_api(pid:str,x:BrowserNavigateIn):
+    workspace(pid)
+    try: return await browser_navigate(pid,DATA,x.url)
+    except Exception as e: raise HTTPException(400,str(e))
 @app.get("/api/browser/{pid}/state")
 async def browser_state(pid:str):
     workspace(pid)
