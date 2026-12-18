@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
+from cloud_store import restore_snapshot, persist_snapshot
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -14,6 +15,7 @@ DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
 WORKSPACES = DATA / "workspaces"
 DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok=True)
 DB = DATA / "skysource.db"
+CLOUD_RESTORE_OK = restore_snapshot(DATA, DB)
 app = FastAPI(title="SkySource", version="0.1.0")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
@@ -31,14 +33,18 @@ def now(): return datetime.now(timezone.utc).isoformat()
 @contextmanager
 def db():
     c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
+    changed=False
     try:
         yield c
+        changed=c.total_changes > 0
         c.commit()
     except Exception:
         c.rollback()
         raise
     finally:
         c.close()
+    if changed and CLOUD_RESTORE_OK:
+        persist_snapshot(DATA, DB)
 def init():
     with db() as c:
         c.executescript("""
@@ -228,6 +234,7 @@ async def call_tool(pid,tid,aid,name,args):
         return p.read_text()[:30000]
     if name=="write_file":
         p=safe_path(pid,args["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(args["content"])
+        if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
         await event(pid,"file_changed",{"path":args["path"]},tid); return "File saved"
     if name=="list_files":
         p=safe_path(pid,args.get("path","")); return json.dumps([{"name":x.name,"directory":x.is_dir()} for x in sorted(p.iterdir())][:200])
@@ -246,6 +253,7 @@ async def call_tool(pid,tid,aid,name,args):
         try: out,_=await asyncio.wait_for(proc.communicate(),timeout=120)
         except asyncio.TimeoutError: proc.kill(); await proc.wait(); return "Command timed out after 120 seconds."
         result=out.decode(errors="replace")[-16000:]
+        if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
         await event(pid,"terminal_output",{"command":command,"output":result,"exit_code":proc.returncode},tid)
         return f"Exit code: {proc.returncode}\n{result}"
     return "Unknown tool"
@@ -330,6 +338,7 @@ async def get_file(pid:str,path:str):
 @app.put("/api/file/{pid}")
 async def put_file(pid:str,body:dict):
     p=safe_path(pid,body["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
+    if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
     await event(pid,"file_changed",{"path":body["path"]})
     return {"saved":True}
 @app.on_event("startup")
