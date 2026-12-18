@@ -381,6 +381,10 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       "update public.skysource_agent_runtimes set status='failed',updated_at=now() where id=$1 and owner_id=$2",
       [reservation.row.id, ownerId],
     );
+    const message = error instanceof Error ? error.message : String(error);
+    if (/\\b(limit|quota|concurrent|concurrency|maximum)\\b/i.test(message)) {
+      return { status: "capacity", sandbox_id: null, message: "Railway has reached the selected plan's sandbox or usage limit. The agent will wait and retry without consuming a task retry." };
+    }
     throw error;
   }
 }
