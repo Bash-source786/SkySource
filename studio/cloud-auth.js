@@ -7,7 +7,7 @@
   });
   const $ = id => document.getElementById(id);
   if (!client) { $("cloudStatus").textContent = "Cloud sign-in could not load. Refresh the page."; return; }
-  let user = null, lastUserId = null, timer = null, signupMode = false, syncing = false;
+  let user = null, lastUserId = null, timer = null, signupMode = false, syncing = false, syncQueued = false;
   const uuid = () => crypto.randomUUID();
   function status(value) { $("cloudStatus").textContent = value; }
   function showError(value) { $("authError").textContent = value || ""; }
@@ -69,12 +69,18 @@
     if(messageRows.length){const {error}=await client.from("skysource_messages").upsert(messageRows,{onConflict:"id"});if(error)throw error;}
   }
   async function syncAll() {
-    if(!user||syncing)return;
-    syncing=true; status("Saving your cloud workspace…");
+    if(!user)return;
+    if(syncing){syncQueued=true;return;}
+    syncing=true;
     try {
-      for(const p of window.SkySourceStudio.getProjects()) await syncProject(p);
-      status("Synced · available on your other devices");
+      do {
+        syncQueued=false;
+        status("Saving your cloud workspace…");
+        for(const p of window.SkySourceStudio.getProjects()) await syncProject(p);
+        status("Synced · available on your other devices");
+      } while(syncQueued&&user);
     } catch(e) {
+      syncQueued=false;
       status("Sync needs attention: "+(e.message||"unknown error"));
       console.error("SkySource sync error",e);
     } finally { syncing=false; }
