@@ -1,0 +1,2 @@
+[functions.skysource-runtime]
+verify_jwt = false
