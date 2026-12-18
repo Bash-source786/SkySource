@@ -1,3 +1,4 @@
+import { Sandbox } from "npm:railway@3.22.0";
 import { db, decryptJson, encryptJson, randomToken } from "./db.ts";
 
 const RAILWAY_GRAPHQL = "https://backboard.railway.com/graphql/v2";
@@ -120,7 +121,7 @@ export async function startRailwayOAuth(ownerId: string) {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", config.clientId);
   url.searchParams.set("redirect_uri", config.redirectUri);
-  url.searchParams.set("scope", "openid email profile offline_access workspace:member");
+  url.searchParams.set("scope", "openid email profile offline_access project:member");
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
@@ -274,15 +275,6 @@ export async function selectRailwayEnvironment(ownerId: string, projectId: strin
   return { projectId, projectName: String(project.name), environmentId, environmentName: environment.name };
 }
 
-async function railwaySandboxStatus(accessToken: string, environmentId: string, sandboxId: string) {
-  const data = await railwayGraphQL(
-    accessToken,
-    "query SandboxStatus($environmentId: String!, $id: String!) { sandbox(environmentId: $environmentId, id: $id) { id status region failureReason } }",
-    { environmentId, id: sandboxId },
-  );
-  return data.sandbox || null;
-}
-
 export async function createOrGetRuntime(ownerId: string, workspaceId: string, agentId: string) {
   const access = await getRailwayAccess(ownerId);
   const existing = await db().unsafe(
@@ -293,17 +285,35 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
     const row = existing[0];
     if (String(row.project_id) === access.projectId && String(row.environment_id) === access.environmentId && row.sandbox_id) {
       try {
-        const sandbox = await railwaySandboxStatus(access.accessToken, access.environmentId, String(row.sandbox_id));
-        if (sandbox && (sandbox.status === "RUNNING" || sandbox.status === "CREATING")) {
+        const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: access.environmentId });
+        await sandbox.refresh();
+        if (sandbox.status === "RUNNING" || sandbox.status === "CREATING") {
+          if (sandbox.status === "RUNNING") { await sandbox.exec("pwd"); await sandbox.heartbeat(); }
           await db().unsafe(
             "update public.skysource_agent_runtimes set status=$1,region=$2,last_heartbeat_at=now(),updated_at=now() where id=$3 and owner_id=$4",
-            [sandbox.status === "CREATING" ? "provisioning" : "running", sandbox.region || null, row.id, ownerId],
+            [(sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase()), sandbox.region || null, row.id, ownerId],
           );
-          return { ...row, status: sandbox.status === "CREATING" ? "provisioning" : "running" };
+          return { ...row, status: sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase() };
         }
       } catch {
-        // Expired, deleted or inaccessible sandbox: provision a fresh isolated machine.
+        // Missing or expired sandboxes are recreated from the durable files in Supabase.
       }
+    }
+  }
+  if (existing.length && (String(existing[0].project_id) !== access.projectId || String(existing[0].environment_id) !== access.environmentId)) {
+    const previous = existing[0];
+    try {
+      if (previous.sandbox_id) {
+        const oldSandbox = await Sandbox.connect(String(previous.sandbox_id), { token: access.accessToken, environmentId: String(previous.environment_id) });
+        await oldSandbox.destroy();
+      }
+      if (previous.checkpoint_name) {
+        const oldCheckpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: String(previous.environment_id) });
+        const oldCheckpoint = oldCheckpoints.find((item) => item.key === previous.checkpoint_name);
+        if (oldCheckpoint) await Sandbox.deleteCheckpoint(oldCheckpoint.id, { token: access.accessToken, environmentId: String(previous.environment_id) });
+      }
+    } catch {
+      // Old project access may have been revoked; its sandbox expires on its own idle timeout.
     }
   }
   const reservation = await db().begin(async (tx) => {
@@ -316,16 +326,36 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       return { row: current[0], create: false };
     }
     const rows = await tx.unsafe(
-      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,status='provisioning',updated_at=now() returning *",
+      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,checkpoint_name=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpoint_name end,checkpointed_at=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpointed_at end,status='provisioning',updated_at=now() returning *",
       [ownerId, workspaceId, agentId, access.projectId, access.environmentId],
     );
     return { row: rows[0], create: true };
   });
   if (!reservation.create) return { ...reservation.row, status: "provisioning" };
   try {
+    let template: { name: string } | undefined;
+    const checkpointName = String(reservation.row.checkpoint_name || "");
+    if (checkpointName) {
+      try {
+        const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: access.environmentId });
+        if (checkpoints.some((item) => item.key === checkpointName)) template = { name: checkpointName };
+        else await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+      } catch {
+        await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+      }
+    }
+    const input: Record<string, any> = {
+      environmentId: access.environmentId,
+      destroyAfterIdleMinutes: 10,
+      sleepAfterIdleMinutes: 5,
+      resources: { cpu: 2, memoryGB: 2 },
+      networkIsolation: "ISOLATED",
+      name: "skysource-" + agentId.replaceAll("-", "").slice(0, 10),
+    };
+    if (template) input.template = template;
     const result = await railwayGraphQL(access.accessToken,
       "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
-      { input: { environmentId: access.environmentId, idleTimeoutMinutes: 5, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED" } });
+      { input });
     const sandbox = result.sandboxCreate;
     if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
     const rows = await db().unsafe(
@@ -349,38 +379,24 @@ export async function runtimeSandbox(ownerId: string, runtimeId: string) {
   );
   if (!rows.length || !rows[0].sandbox_id) throw new Error("The cloud computer is not ready yet.");
   const access = await getRailwayAccess(ownerId);
-  const sandbox = await railwaySandboxStatus(access.accessToken, String(rows[0].environment_id), String(rows[0].sandbox_id));
-  if (!sandbox || sandbox.status !== "RUNNING") {
-    await db().unsafe(
-      "update public.skysource_agent_runtimes set status=$1,updated_at=now() where id=$2 and owner_id=$3",
-      [sandbox?.status === "CREATING" ? "provisioning" : "destroyed", rows[0].id, ownerId],
-    );
-    throw new Error(sandbox?.status === "CREATING" ? "The cloud computer is still starting. Try again in a moment." : "This cloud computer has expired. Reopen the agent to start a fresh one.");
-  }
-  return { row: rows[0], accessToken: access.accessToken };
+  const sandbox = await Sandbox.connect(String(rows[0].sandbox_id), { token: access.accessToken, environmentId: String(rows[0].environment_id) });
+  await sandbox.refresh();
+  return { row: rows[0], sandbox, accessToken: access.accessToken };
 }
 
 export async function heartbeatRuntime(ownerId: string, runtimeId: string) {
   const result = await runtimeSandbox(ownerId, runtimeId);
+  if (result.sandbox.status === "RUNNING") await result.sandbox.heartbeat();
   await db().unsafe(
-    "update public.skysource_agent_runtimes set last_heartbeat_at=now(),updated_at=now() where id=$1 and owner_id=$2",
-    [result.row.id, ownerId],
+    "update public.skysource_agent_runtimes set status=$1,last_heartbeat_at=now(),updated_at=now() where id=$2 and owner_id=$3",
+    [String(result.sandbox.status).toLowerCase(), result.row.id, ownerId],
   );
-  return { status: "running", sandboxId: String(result.row.sandbox_id) };
+  return { status: String(result.sandbox.status).toLowerCase(), sandboxId: String(result.row.sandbox_id) };
 }
 
 export async function destroyRuntime(ownerId: string, runtimeId: string) {
   const result = await runtimeSandbox(ownerId, runtimeId);
-  const response = await fetch("https://backboard.railway.com/graphql/v2", {
-    method: "POST",
-    headers: { authorization: "Bearer " + result.accessToken, "content-type": "application/json" },
-    body: JSON.stringify({
-      query: "mutation SandboxDelete($environmentId: String!, $id: String!) { sandboxDelete(environmentId: $environmentId, id: $id) { id status } }",
-      variables: { environmentId: String(result.row.environment_id), id: String(result.row.sandbox_id) },
-    }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.errors?.length) throw new Error(String(data.errors?.[0]?.message || "Railway could not destroy the sandbox."));
+  await result.sandbox.destroy();
   await db().unsafe(
     "update public.skysource_agent_runtimes set status='destroyed',updated_at=now() where id=$1 and owner_id=$2",
     [result.row.id, ownerId],
