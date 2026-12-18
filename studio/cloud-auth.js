@@ -58,6 +58,11 @@
       ["skysource_conversations",{id:p.conversationId,workspace_id:p.id,agent_id:p.agentId,owner_id,title:"Project conversation"},"id"]
     ];
     for (const [table,row,key] of rows) { const {error}=await client.from(table).upsert(row,{onConflict:key}); if(error)throw error; }
+    const {data:oldFiles,error:oldError}=await client.from("skysource_files").select("path").eq("workspace_id",p.id).eq("owner_id",owner_id);
+    if(oldError)throw oldError;
+    const wanted=new Set(Object.keys(p.files||{}));
+    const stale=(oldFiles||[]).map(f=>f.path).filter(path=>!wanted.has(path));
+    if(stale.length){const {error}=await client.from("skysource_files").delete().eq("workspace_id",p.id).eq("owner_id",owner_id).in("path",stale);if(error)throw error;}
     const fileRows=Object.entries(p.files||{}).map(([path,content])=>({workspace_id:p.id,owner_id,path,content:String(content)}));
     if(fileRows.length){const {error}=await client.from("skysource_files").upsert(fileRows,{onConflict:"workspace_id,path"});if(error)throw error;}
     const messageRows=(p.messages||[]).map(m=>({id:m.id||(m.id=uuid()),conversation_id:p.conversationId,workspace_id:p.id,owner_id,role:["user","assistant","system","tool"].includes(m.role)?m.role:"assistant",content:String(m.content||""),created_at:m.created_at||new Date().toISOString()}));
