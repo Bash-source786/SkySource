@@ -1,0 +1,231 @@
+import asyncio, json, os, sqlite3, uuid, shlex
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+import httpx
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
+WORKSPACES = DATA / "workspaces"
+DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok=True)
+DB = DATA / "skysource.db"
+app = FastAPI(title="SkySource", version="0.1.0")
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+RUNNING: dict[str, asyncio.Task] = {}
+SOCKETS: dict[str, set[WebSocket]] = {}
+
+def now(): return datetime.now(timezone.utc).isoformat()
+def db():
+    c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; return c
+def init():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
+        CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,task_id TEXT,type TEXT NOT NULL,data TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        """)
+        if not c.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
+            pid="default"; c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,"My workspace",now()))
+            (WORKSPACES/pid).mkdir(exist_ok=True)
+init()
+
+def setting(k, default=""):
+    with db() as c:
+        r=c.execute("SELECT value FROM settings WHERE key=?",(k,)).fetchone()
+    return r["value"] if r else os.getenv(k.upper(), default)
+def save_setting(k,v):
+    with db() as c: c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,v))
+def workspace(pid):
+    with db() as c: ok=c.execute("SELECT 1 FROM projects WHERE id=?",(pid,)).fetchone()
+    if not ok: raise HTTPException(404,"Workspace not found")
+    p=(WORKSPACES/pid).resolve(); p.mkdir(parents=True,exist_ok=True); return p
+def safe_path(pid, rel):
+    base=workspace(pid); target=(base/rel).resolve()
+    if target != base and base not in target.parents: raise HTTPException(400,"Path escapes workspace")
+    return target
+async def event(pid, typ, data, task_id=None):
+    payload={"type":typ,"data":data,"task_id":task_id,"created":now()}
+    with db() as c: c.execute("INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",(pid,task_id,typ,json.dumps(data),payload["created"]))
+    for ws in list(SOCKETS.get(pid,set())):
+        try: await ws.send_json(payload)
+        except Exception: SOCKETS[pid].discard(ws)
+
+class ChatIn(BaseModel):
+    project_id:str="default"
+    message:str
+class SettingsIn(BaseModel):
+    base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
+class ProjectIn(BaseModel): name:str
+
+@app.get("/",response_class=HTMLResponse)
+async def home(): return FileResponse(ROOT/"static/index.html")
+@app.get("/api/health")
+async def health(): return {"ok":True,"name":"SkySource","version":"0.1.0"}
+@app.get("/api/projects")
+async def projects():
+    with db() as c: rows=c.execute("SELECT * FROM projects ORDER BY created").fetchall()
+    return [dict(x) for x in rows]
+@app.post("/api/projects")
+async def create_project(x:ProjectIn):
+    pid=uuid.uuid4().hex[:12]
+    with db() as c: c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,x.name,now()))
+    workspace(pid); return {"id":pid,"name":x.name}
+@app.get("/api/settings")
+async def get_settings():
+    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")),"model":setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+@app.put("/api/settings")
+async def put_settings(x:SettingsIn):
+    for k,v in x.model_dump(exclude_none=True).items(): save_setting(k,str(v).lower() if isinstance(v,bool) else v)
+    return await get_settings()
+@app.get("/api/projects/{pid}/messages")
+async def messages(pid:str):
+    workspace(pid)
+    with db() as c: rows=c.execute("SELECT role,content,created FROM messages WHERE project_id=? ORDER BY created",(pid,)).fetchall()
+    return [dict(x) for x in rows]
+@app.get("/api/projects/{pid}/events")
+async def events(pid:str,after:int=0):
+    workspace(pid)
+    with db() as c: rows=c.execute("SELECT * FROM events WHERE project_id=? AND id>? ORDER BY id LIMIT 250",(pid,after)).fetchall()
+    return [{"id":r["id"],"type":r["type"],"data":json.loads(r["data"]),"task_id":r["task_id"],"created":r["created"]} for r in rows]
+@app.get("/api/projects/{pid}/tasks")
+async def tasks(pid:str):
+    workspace(pid)
+    with db() as c: rows=c.execute("SELECT * FROM tasks WHERE project_id=? ORDER BY created DESC LIMIT 50",(pid,)).fetchall()
+    return [dict(x) for x in rows]
+@app.post("/api/chat")
+async def chat(x:ChatIn):
+    workspace(x.project_id)
+    if not x.message.strip(): raise HTTPException(400,"Message is empty")
+    tid=uuid.uuid4().hex
+    with db() as c:
+        c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now()))
+        c.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None))
+    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,x.message))
+    return {"task_id":tid,"status":"queued"}
+@app.post("/api/tasks/{tid}/cancel")
+async def cancel(tid:str):
+    task=RUNNING.get(tid)
+    if task: task.cancel()
+    with db() as c: c.execute("UPDATE tasks SET status='cancelled',updated=? WHERE id=?",(now(),tid))
+    return {"status":"cancelled"}
+@app.post("/api/approvals/{eid}")
+async def approval(eid:int,decision:dict):
+    with db() as c:
+        r=c.execute("SELECT * FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
+        if not r: raise HTTPException(404,"Approval not found")
+        d=json.loads(r["data"]); d["decision"]="approved" if decision.get("approve") else "denied"
+        c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(d),eid))
+    waiter=APPROVALS.pop(eid,None)
+    if waiter and not waiter.done(): waiter.set_result(bool(decision.get("approve")))
+    return {"decision":d["decision"]}
+APPROVALS:dict[int,asyncio.Future]={}
+
+TOOLS=[
+ {"type":"function","function":{"name":"shell","description":"Run a command in the project workspace. Use for tests, builds and developer tools. Commands are subject to approval policy.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
+ {"type":"function","function":{"name":"read_file","description":"Read a UTF-8 file in the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
+ {"type":"function","function":{"name":"write_file","description":"Create or replace a UTF-8 file in the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
+ {"type":"function","function":{"name":"list_files","description":"List files and folders in the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}
+]
+SYSTEM="""You are SkySource, a persistent autonomous computer and coding agent. Work toward the user's requested outcome, not just advice. Inspect before changing, make focused edits, run relevant tests, explain results and keep going until done or blocked. You have a project workspace and tools for shell and files. Never claim an action succeeded unless its tool result confirms it. Prefer safe, reversible actions. Do not access files outside the workspace. Ask for approval before consequential shell commands unless auto-approval is enabled. Keep progress updates concise."""
+async def call_tool(pid,tid,name,args):
+    if name=="read_file":
+        p=safe_path(pid,args["path"])
+        if not p.exists(): return "File not found"
+        return p.read_text()[:30000]
+    if name=="write_file":
+        p=safe_path(pid,args["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(args["content"])
+        await event(pid,"file_changed",{"path":args["path"]},tid); return "File saved"
+    if name=="list_files":
+        p=safe_path(pid,args.get("path","")); return json.dumps([{"name":x.name,"directory":x.is_dir()} for x in sorted(p.iterdir())][:200])
+    if name=="shell":
+        command=args["command"]
+        if len(command)>4000: return "Command too long"
+        if setting("auto_approve",os.getenv("AUTO_APPROVE","false"))!="true":
+            eid=None
+            with db() as c:
+                cur=c.execute("INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",(pid,tid,"approval_required",json.dumps({"command":command,"decision":"pending"}),now())); eid=cur.lastrowid
+            future=asyncio.get_running_loop().create_future(); APPROVALS[eid]=future
+            await event(pid,"approval_waiting",{"event_id":eid,"command":command},tid)
+            try: allowed=await asyncio.wait_for(future,timeout=900)
+            except asyncio.TimeoutError: allowed=False; APPROVALS.pop(eid,None)
+            if not allowed: return "Command denied or approval timed out."
+        proc=await asyncio.create_subprocess_exec("bash","-lc",command,cwd=str(workspace(pid)),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        try: out,_=await asyncio.wait_for(proc.communicate(),timeout=120)
+        except asyncio.TimeoutError: proc.kill(); await proc.wait(); return "Command timed out after 120 seconds."
+        result=out.decode(errors="replace")[-16000:]
+        await event(pid,"terminal_output",{"command":command,"output":result,"exit_code":proc.returncode},tid)
+        return f"Exit code: {proc.returncode}\n{result}"
+    return "Unknown tool"
+
+async def run_agent(tid,pid,prompt):
+    try:
+        with db() as c:
+            c.execute("UPDATE tasks SET status='running',updated=? WHERE id=?",(now(),tid))
+            rows=c.execute("SELECT role,content FROM messages WHERE project_id=? ORDER BY created DESC LIMIT 24",(pid,)).fetchall()
+        history=[{"role":"system","content":SYSTEM}]
+        history += [{"role":r["role"],"content":r["content"]} for r in reversed(rows)]
+        await event(pid,"task_started",{"prompt":prompt},tid)
+        base=setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")).rstrip("/")
+        model=setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
+        key=setting("api_key",os.getenv("MODEL_API_KEY",""))
+        if not key: raise RuntimeError("Add a model API key in Settings before starting an agent.")
+        async with httpx.AsyncClient(timeout=180) as client:
+            for turn in range(24):
+                response=await client.post(base+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json={"model":model,"messages":history,"tools":TOOLS,"tool_choice":"auto"})
+                response.raise_for_status(); msg=response.json()["choices"][0]["message"]
+                history.append(msg)
+                if msg.get("content"):
+                    with db() as c: c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,pid,"assistant",msg["content"],now()))
+                    await event(pid,"assistant_message",{"content":msg["content"]},tid)
+                calls=msg.get("tool_calls") or []
+                if not calls: break
+                for call in calls:
+                    fn=call["function"]; args=json.loads(fn.get("arguments") or "{}")
+                    await event(pid,"tool_started",{"name":fn["name"],"arguments":args},tid)
+                    result=await call_tool(pid,tid,fn["name"],args)
+                    history.append({"role":"tool","tool_call_id":call["id"],"content":str(result)})
+                    await event(pid,"tool_finished",{"name":fn["name"],"result":str(result)[:4000]},tid)
+            else: await event(pid,"agent_notice",{"message":"Reached the maximum tool-call turn limit for this run."},tid)
+        with db() as c: c.execute("UPDATE tasks SET status='completed',updated=? WHERE id=?",(now(),tid))
+        await event(pid,"task_completed",{"message":"Agent run finished."},tid)
+    except asyncio.CancelledError:
+        with db() as c: c.execute("UPDATE tasks SET status='cancelled',updated=? WHERE id=?",(now(),tid))
+        await event(pid,"task_cancelled",{},tid)
+    except Exception as e:
+        with db() as c: c.execute("UPDATE tasks SET status='failed',updated=?,error=? WHERE id=?",(now(),str(e),tid))
+        await event(pid,"task_failed",{"error":str(e)},tid)
+
+@app.websocket("/ws/{pid}")
+async def websocket(ws:WebSocket,pid:str):
+    workspace(pid); await ws.accept(); SOCKETS.setdefault(pid,set()).add(ws)
+    try:
+        while True: await ws.receive_text()
+    except WebSocketDisconnect: SOCKETS[pid].discard(ws)
+
+@app.get("/api/files/{pid}")
+async def list_workspace(pid:str,path:str=""):
+    p=safe_path(pid,path)
+    return [{"name":x.name,"path":str(x.relative_to(workspace(pid))),"directory":x.is_dir(),"size":x.stat().st_size if x.is_file() else 0} for x in sorted(p.iterdir()) if x.name not in {".git"}][:300]
+@app.get("/api/file/{pid}")
+async def get_file(pid:str,path:str):
+    p=safe_path(pid,path)
+    if not p.is_file(): raise HTTPException(404,"File not found")
+    if p.stat().st_size>500_000: raise HTTPException(413,"File too large")
+    return {"path":path,"content":p.read_text(errors="replace")}
+@app.put("/api/file/{pid}")
+async def put_file(pid:str,body:dict):
+    p=safe_path(pid,body["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
+    await event(pid,"file_changed",{"path":body["path"]})
+    return {"saved":True}
+@app.on_event("startup")
+async def resume_queued():
+    with db() as c: rows=c.execute("SELECT id,project_id,prompt FROM tasks WHERE status IN ('queued','running')").fetchall()
+    for r in rows:
+        with db() as c: c.execute("UPDATE tasks SET status='queued' WHERE id=?",(r["id"],))
+        RUNNING[r["id"]]=asyncio.create_task(run_agent(r["id"],r["project_id"],r["prompt"]))
