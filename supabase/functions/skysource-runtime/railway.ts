@@ -333,9 +333,29 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
   });
   if (!reservation.create) return { ...reservation.row, status: "provisioning" };
   try {
+    let template: { name: string } | undefined;
+    const checkpointName = String(reservation.row.checkpoint_name || "");
+    if (checkpointName) {
+      try {
+        const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: access.environmentId });
+        if (checkpoints.some((item) => item.key === checkpointName)) template = { name: checkpointName };
+        else await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+      } catch {
+        await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [reservation.row.id, ownerId]);
+      }
+    }
+    const input: Record<string, any> = {
+      environmentId: access.environmentId,
+      destroyAfterIdleMinutes: 10,
+      sleepAfterIdleMinutes: 5,
+      resources: { cpu: 2, memoryGB: 2 },
+      networkIsolation: "ISOLATED",
+      name: "skysource-" + agentId.replaceAll("-", "").slice(0, 10),
+    };
+    if (template) input.template = template;
     const result = await railwayGraphQL(access.accessToken,
       "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
-      { input: { environmentId: access.environmentId, destroyAfterIdleMinutes: 10, sleepAfterIdleMinutes: 5, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED", name: "skysource-" + agentId.replaceAll("-", "").slice(0, 10) } });
+      { input });
     const sandbox = result.sandboxCreate;
     if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
     const rows = await db().unsafe(
