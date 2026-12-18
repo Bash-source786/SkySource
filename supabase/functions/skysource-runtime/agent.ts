@@ -583,7 +583,7 @@ async function processTask(task: Record<string, any>) {
     history = compactHistory(history);
     state.history = history;
     await db().unsafe(
-      "update public.skysource_tasks set agent_state=$1::jsonb,last_progress_at=now(),lease_until=now()+interval '55 seconds',updated_at=now() where id=$2 and status='running' and cancel_requested_at is null",
+      "update public.skysource_tasks set agent_state=$1::jsonb,last_progress_at=now(),lease_until=now()+interval '240 seconds',updated_at=now() where id=$2 and status='running' and cancel_requested_at is null",
       [JSON.stringify(state), task.id],
     );
   }
