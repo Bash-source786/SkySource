@@ -11,6 +11,29 @@
   const uuid = () => crypto.randomUUID();
   function status(value) { $("cloudStatus").textContent = value; }
   function showError(value) { $("authError").textContent = value || ""; }
+  async function loadAuthSettings() {
+    const notice = $("authSetupNotice");
+    try {
+      const response = await fetch(SUPABASE_URL + "/auth/v1/settings", { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } });
+      if (!response.ok) throw new Error("Could not check sign-up settings.");
+      const settings = await response.json();
+      if (settings.disable_signup === true) {
+        $("authMode").classList.add("hidden");
+        notice.textContent = "New account registration is currently disabled for this Supabase project.";
+        notice.classList.remove("hidden");
+      } else if (settings.external?.email === false) {
+        $("authMode").classList.add("hidden");
+        notice.textContent = "Email sign-in is disabled for this Supabase project.";
+        notice.classList.remove("hidden");
+      } else if (settings.mailer_autoconfirm !== true) {
+        notice.textContent = "Email verification is enabled. If this project has not been configured with custom SMTP, Supabase's default mailer only delivers confirmation emails to project-team addresses. Public sign-ups need a working SMTP sender.";
+        notice.classList.remove("hidden");
+      }
+    } catch {
+      notice.textContent = "Could not verify account sign-up settings. If confirmation emails are required, make sure the project has a working SMTP sender.";
+      notice.classList.remove("hidden");
+    }
+  }
   function refreshAccount() {
     $("accountOpen").textContent = user ? (user.email || "Account") : "Sign in";
     $("authSignOut").classList.toggle("hidden", !user);
@@ -236,6 +259,7 @@
     } catch(e) { showError(e.message||"Authentication failed."); }
     finally { $("authSubmit").disabled=false; $("authSubmit").textContent=signupMode?"Create account":"Sign in"; }
   });
+  loadAuthSettings();
   $("authSignOut").addEventListener("click",async()=>{
     const {error}=await client.auth.signOut();
     if(error)showError(error.message);else $("accountModal").classList.add("hidden");
