@@ -6,6 +6,7 @@ on:
       - "supabase/functions/skysource-runtime/**"
       - "supabase/migrations/**"
       - "tests/runtime_security_test.ts"
+      - "tests/runtime_migration_test.ts"
       - ".github/workflows/runtime.yml"
   pull_request:
     branches: [main]
