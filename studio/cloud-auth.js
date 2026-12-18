@@ -128,7 +128,7 @@
     $("authSubmit").disabled=true;
     try {
       if(signupMode){
-        const {data,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin}});
+        const {data,error}=await client.auth.signUp({email,password});
         if(error)throw error;
         if(!data.session){showError("Check your email for a confirmation link, then return here and sign in.");return;}
       } else {
