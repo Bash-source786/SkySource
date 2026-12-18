@@ -57,3 +57,13 @@ Deno.test("Model endpoints must be public HTTPS hosts", () => {
   assertThrows(() => safeModelEndpoint("https://user:pass@example.com/v1"));
   assertThrows(() => safeModelEndpoint("https://example.com/v1?api_key=secret"));
 });
+
+
+Deno.test("Long-running tasks do not consume retry attempts on normal progress", async () => {
+  const source = await Deno.readTextFile("supabase/functions/skysource-runtime/agent.ts");
+  assertEquals(source.includes("attempts=attempts+1"), false);
+  assertStringIncludes(source, "const retries = Number(current[0]?.attempts");
+  assertStringIncludes(source, "status='running' and cancel_requested_at is null");
+  assertStringIncludes(source, "function compactHistory");
+  assertStringIncludes(source, "for (let step = 0; step < 2");
+});
