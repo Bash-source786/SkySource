@@ -16,10 +16,10 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                     lambda route: route.fulfill(
                         status=200,
                         content_type="application/javascript",
-                        body="""window.supabase={createClient:()=>({auth:{
+                        body="""window.supabase={createClient:()=>{window.__cloudClientCreated=true;return {auth:{
                           onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
                           getSession:async()=>({data:{session:null},error:null})
-                        }})};""",
+                        }}}};""",
                     ),
                 )
                 page.on("pageerror", lambda error: errors.append(str(error)))
@@ -29,7 +29,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 page.goto(os.environ.get("SKYSOURCE_TEST_URL", "http://127.0.0.1:8000"), wait_until="domcontentloaded")
                 page.wait_for_selector("#projectList .project-item")
                 page.wait_for_function("window.SkySourceStudio !== undefined")
-                self.assertTrue(page.evaluate("window.__unused === undefined"))
+                self.assertTrue(page.evaluate("window.__cloudClientCreated === true"))
                 self.assertLessEqual(
                     page.evaluate("document.documentElement.scrollWidth"),
                     viewport["width"],
