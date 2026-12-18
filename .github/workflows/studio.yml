@@ -24,6 +24,20 @@ jobs:
           node --check studio/cloud-auth.js
       - name: Test Studio document structure
         run: python tests/test_studio_markup.py -v
+      - name: Install browser smoke-test dependencies
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Test desktop and mobile interactions
+        run: |
+          python -m http.server 8000 --directory studio >/tmp/skysource-http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID' EXIT
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          python tests/test_studio_browser.py -v
       - name: Check required UI elements
         run: |
           python - <<'PY'
