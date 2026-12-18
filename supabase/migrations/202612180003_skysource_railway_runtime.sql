@@ -143,6 +143,13 @@ create index if not exists skysource_terminal_sessions_owner_updated_idx
 revoke all on public.skysource_provider_credentials from anon, authenticated;
 
 
+
+alter table public.skysource_files
+  add column if not exists deleted_at timestamptz;
+create index if not exists skysource_files_workspace_active_idx
+  on public.skysource_files(workspace_id, path)
+  where deleted_at is null;
+
 create extension if not exists pgcrypto;
 
 create index if not exists skysource_terminal_sessions_worker_idx
