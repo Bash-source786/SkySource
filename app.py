@@ -80,7 +80,7 @@ async def event(pid, typ, data, task_id=None):
         try: await ws.send_json(payload)
         except Exception: SOCKETS[pid].discard(ws)
 
-class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None
+class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None; model:str|None=None
 class AgentIn(BaseModel): project_id:str="default"; name:str; instructions:str
 class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
@@ -154,7 +154,7 @@ async def chat(x:ChatIn):
     with db() as c:
         c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now()))
         c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
-    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message))
+    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
@@ -250,7 +250,7 @@ async def call_tool(pid,tid,aid,name,args):
         return f"Exit code: {proc.returncode}\n{result}"
     return "Unknown tool"
 
-async def run_agent(tid,pid,aid,prompt):
+async def run_agent(tid,pid,aid,prompt,model_override=None):
     try:
         with db() as c:
             c.execute("UPDATE tasks SET status='running',updated=? WHERE id=?",(now(),tid))
@@ -263,7 +263,7 @@ async def run_agent(tid,pid,aid,prompt):
         history += [{"role":r["role"],"content":r["content"]} for r in reversed(rows)]
         await event(pid,"task_started",{"prompt":prompt},tid)
         base=setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")).rstrip("/")
-        model=setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
+        model=model_override or setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
         key=setting("api_key",os.getenv("MODEL_API_KEY",""))
         if not key: raise RuntimeError("Add a model API key in Settings before starting an agent.")
         async with httpx.AsyncClient(timeout=180) as client:
