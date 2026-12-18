@@ -574,6 +574,12 @@ async function processTask(task: Record<string, any>) {
       history.push({ role: "tool", tool_call_id: call.id, name, content: resultText.slice(0, 6000) });
       await addEvent(task, "tool_finished", { toolCallId: call.id, name, result: resultText.slice(0, 3000) });
     }
+    for (const deferred of calls.slice(3)) {
+      const name = String(deferred.function?.name || "");
+      const deferredResult = { error: "This worker turn can execute at most three tools. Continue with this tool on the next turn." };
+      history.push({ role: "tool", tool_call_id: deferred.id, name, content: JSON.stringify(deferredResult) });
+      await addEvent(task, "tool_deferred", { toolCallId: deferred.id, name, reason: "per-turn execution limit" });
+    }
     history = compactHistory(history);
     state.history = history;
     await db().unsafe(
