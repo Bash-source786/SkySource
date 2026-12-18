@@ -87,6 +87,9 @@ Deno.serve(async (req: Request) => {
       const authSignupEnabled = authSettings.disable_signup !== true;
       const emailProviderEnabled = authSettings.external?.email !== false;
       const emailConfirmationRequired = authSettings.mailer_autoconfirm !== true;
+      const socialProviders = Object.entries(authSettings.external || {})
+        .filter(([name, enabled]) => enabled === true && name !== "email" && name !== "phone")
+        .map(([name]) => name);
       const ready = Boolean(check.schema_ready && check.terminal_ready && check.worker_scheduled &&
         check.encryption_key_ready && check.worker_secret_ready && check.task_state_ready &&
         check.generated_ids_ready && check.server_only_ready && authSignupEnabled && emailProviderEnabled);
@@ -104,6 +107,7 @@ Deno.serve(async (req: Request) => {
         authSignupEnabled,
         emailProviderEnabled,
         emailConfirmationRequired,
+        socialProviders,
       }, ready ? 200 : 503), origin);
     }
 
