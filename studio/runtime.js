@@ -44,9 +44,13 @@
     return state.credentials.find((item) => item.provider === provider());
   }
 
-  function isCloudMode() {
+  function hasCloudComputer() {
     const c = state.connection;
-    return Boolean(c && c.status === "connected" && c.project_id && c.environment_id && savedProviderKey());
+    return Boolean(c && c.status === "connected" && c.project_id && c.environment_id);
+  }
+
+  function isCloudMode() {
+    return Boolean(hasCloudComputer() && savedProviderKey());
   }
 
   function setRuntimeStatus(value) {
@@ -84,7 +88,7 @@
     if ($("railwayConnect")) $("railwayConnect").textContent = connected ? "Reconnect Railway" : "Connect Railway";
     if ($("railwayDisconnect")) $("railwayDisconnect").classList.toggle("hidden", !connected);
     if ($("railwayProjectPicker")) $("railwayProjectPicker").classList.toggle("hidden", !connected);
-    setRuntimeStatus(isCloudMode() ? "Cloud computer ready" : connected ? "Choose a Railway environment" : "Browser runtime");
+    setRuntimeStatus(hasCloudComputer() ? (savedProviderKey() ? "Cloud computer ready" : "Cloud computer connected · save a model key") : connected ? "Choose a Railway environment" : "Browser runtime");
   }
 
   function populateEnvironmentSelect() {
@@ -337,8 +341,8 @@
 
   async function startTerminal(retry) {
     if (state.terminalStarting) return;
-    if (!isCloudMode()) {
-      if ($("terminalStatus")) $("terminalStatus").textContent = "Connect Railway and save a cloud model key in Settings.";
+    if (!hasCloudComputer()) {
+      if ($("terminalStatus")) $("terminalStatus").textContent = "Connect a Railway computer in Settings.";
       return;
     }
     const p = current();
@@ -402,8 +406,8 @@
   }
 
   async function browserAction(action, extras) {
-    if (!isCloudMode()) {
-      if ($("browserStatus")) $("browserStatus").textContent = "Connect Railway and save a cloud model key in Settings first.";
+    if (!hasCloudComputer()) {
+      if ($("browserStatus")) $("browserStatus").textContent = "Connect a Railway computer in Settings first.";
       return;
     }
     const p = current();
@@ -436,16 +440,16 @@
   }
 
   function refreshTerminal() {
-    if (!isCloudMode()) {
-      if ($("terminalStatus")) $("terminalStatus").textContent = "Connect a Railway computer and save a cloud model key in Settings.";
+    if (!hasCloudComputer()) {
+      if ($("terminalStatus")) $("terminalStatus").textContent = "Connect a Railway computer in Settings.";
       return;
     }
     if ($("terminalStatus")) $("terminalStatus").textContent = "Ready · press Start terminal to connect.";
   }
 
   function refreshBrowser() {
-    if (!isCloudMode()) {
-      if ($("browserStatus")) $("browserStatus").textContent = "Connect a Railway computer and save a cloud model key in Settings.";
+    if (!hasCloudComputer()) {
+      if ($("browserStatus")) $("browserStatus").textContent = "Connect a Railway computer in Settings.";
       return;
     }
     if ($("browserStatus")) $("browserStatus").textContent = "Cloud browser ready. Open a URL to begin.";
@@ -490,6 +494,7 @@
 
   window.SkySourceRuntime = {
     isCloudMode,
+    hasCloudComputer,
     startTask,
     saveCredential,
     refreshSettings,
