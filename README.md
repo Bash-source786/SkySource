@@ -1,105 +1,110 @@
 # SkySource
 
-**An open-source persistent AI computer.** Create specialist agents, give each a workspace and persistent browser, then control them from a web app or terminal. Agents keep their files, browser profile, task history and long-term memory between sessions.
+**A free, open-source AI computer that runs on one machine.** SkySource's web app, agent runtime, terminal, persistent browser, files and memory run together on the same host. Control it from the host itself or connect remotely through a private network tunnel.
 
-SkySource is built to be self-hosted and provider-flexible. It uses any OpenAI-compatible chat-completions endpoint with tool calling.
+SkySource is designed to require **no paid API, subscription, hosted database or paid hosting service**. Its default configuration runs local open-source inference through Ollama. The optional hosted-model providers are entirely optional and may have their own pricing or usage limits.
 
 ## What it does
 
-- **Persistent workspaces:** project files, conversations, tasks and activity history stored in SQLite and a mounted data volume.
-- **Persistent browser:** Playwright Chromium with a separate on-disk browser profile for each workspace. Agents can navigate, inspect pages, click, fill forms, press keys and capture screenshots.
-- **Specialist agents:** create named agents with their own role instructions inside a workspace.
-- **Long-term memory:** agents can save and search durable notes and instructions.
+- **Single-host runtime:** the web app and agent execute on the same machine.
+- **Local AI by default:** Ollama downloads and runs Qwen 3 locally. No API key or model-provider account is needed.
+- **Persistent workspaces:** project files, conversations, tasks and activity history stored in SQLite.
+- **Persistent browser:** Playwright Chromium with on-disk browser profiles for each workspace.
+- **Specialist agents:** create named agents with their own role instructions.
+- **Long-term memory:** agents can save and search durable notes.
 - **Terminal and filesystem:** run developer commands, read/write files and inspect project folders.
 - **Web control panel:** chat, select agents, inspect live activity, view browser screenshots, browse files and use a terminal.
-- **CLI:** send tasks, inspect status, run commands, open browser pages and manage agents from a terminal.
-- **Approvals:** agent shell commands require approval by default.
-- **Portable deployment:** Docker Compose with persistent storage.
+- **iPhone-ready PWA:** install the web app to your home screen when served over HTTPS.
+- **Approvals:** shell commands require approval by default.
 
-## Quick start
+## Quick start (Docker - recommended)
 
-Requires Python 3.11+ and a Chromium-compatible Linux/macOS environment.
+Requirements: Docker Desktop or Docker Engine with Docker Compose, plus enough free disk space and RAM for the local model. The first start downloads the Ollama image and model and can take a while.
 
 ```bash
 git clone https://github.com/Bash-source786/SkySource.git
 cd SkySource
 cp .env.example .env
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
-uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-Open http://localhost:8000. Open Settings and configure an OpenAI-compatible API base URL, model and API key.
-
-## Docker
-
-```bash
-cp .env.example .env
-# Set MODEL_API_KEY and a long random SKYSOURCE_ACCESS_TOKEN in .env
 docker compose up --build -d
 ```
 
-The application and Chromium run in the container. The `./data` volume stores SQLite, workspaces and browser profiles across restarts. For a free ephemeral host, configure the three Supabase variables above to enable compressed database/workspace snapshots. Browser profiles are not included in cloud snapshots.
+Open http://localhost:8000. SkySource, Chromium and Ollama all run on this same machine. The default model is `qwen3:4b`. The model is downloaded once and retained in the `ollama_models` Docker volume.
+
+To inspect startup and model download:
+
+```bash
+docker compose logs -f ollama-init skysource
+```
+
+To stop SkySource without deleting data:
+
+```bash
+docker compose down
+```
+
+To remove the downloaded model as well (destructive):
+
+```bash
+docker compose down -v
+```
+
+## Free AI and model choices
+
+The default configuration is local and free to use:
+
+| Setting | Default |
+|---|---|
+| Provider | Ollama running on the same host |
+| Model | `qwen3:4b` |
+| API key | Not required (a local placeholder is used for API compatibility) |
+| Inference cost | No per-request provider bill |
+| Internet needed | For the initial image/model download; not for later local inference |
+
+You can change the model in the chat model selector, provided you have pulled it into Ollama first. For example:
+
+```bash
+docker compose exec ollama ollama pull qwen3:1.7b
+```
+
+Local inference speed and model quality depend on your computer's CPU, RAM and (where available) GPU. Smaller models use fewer resources but may be less capable with complex computer-use tasks.
+
+Optional hosted providers can be configured in Settings. They are not required, are not guaranteed to be free, and may impose quotas. SkySource does not purchase credits or upgrade accounts on your behalf.
+
+## Persistent data
+
+Docker Compose creates two persistent stores:
+
+- `./data`: SQLite database, agent workspaces and browser profiles.
+- `ollama_models`: downloaded local AI models.
+
+These are on the same host as the application. They survive container restarts and normal `docker compose down` operations. Back up the `data` folder and the Docker volume if the information matters. No Supabase account or remote snapshot service is needed.
+
+## Access from an iPhone or another computer
+
+By default, SkySource binds only to `127.0.0.1` on the host. This is intentional: the agent can execute shell commands and control browser sessions, so it must not be exposed to the public internet without authentication and HTTPS.
+
+For private remote access, use a trusted private VPN/tunnel such as Tailscale and keep the host firewall enabled. If you deliberately expose it publicly, first set a long random `SKYSOURCE_ACCESS_TOKEN`, put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
+
+On iPhone, open the HTTPS address in Safari and choose Share → Add to Home Screen.
 
 ## Environment variables
 
 | Variable | Purpose |
 |---|---|
-| `MODEL_BASE_URL` | OpenAI-compatible API base URL |
-| `MODEL_NAME` | Model identifier |
-| `MODEL_API_KEY` | Model API key |
+| `PORT` | Local web port (default 8000) |
+| `MODEL_BASE_URL` | OpenAI-compatible model endpoint; default is bundled Ollama |
+| `MODEL_NAME` | Default local model; default `qwen3:4b` |
+| `MODEL_API_KEY` | Optional provider key; local Ollama uses `ollama` as a placeholder |
+| `OLLAMA_MODEL` | Model downloaded during first startup |
 | `DATA_DIR` | Persistent application data directory |
-| `AUTO_APPROVE` | Set to `true` to skip agent shell approval; default `false` |
-| `SKYSOURCE_ACCESS_TOKEN` | Bearer token protecting API and WebSocket access |
-| `SUPABASE_URL` | Supabase project URL for optional free cloud snapshots |
-| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key used by the server-side snapshot client |
-| `SKYSOURCE_CLOUD_TOKEN` | Separate secret required by the snapshot table's row-level security policy |
+| `AUTO_APPROVE` | Keep `false` to require shell approval |
+| `SKYSOURCE_ACCESS_TOKEN` | Bearer token for remote access |
 
-Set a long random `SKYSOURCE_ACCESS_TOKEN` before exposing the service beyond localhost. The web UI will ask for it when connecting. Keep the service behind HTTPS and a reverse proxy with rate limiting.
+## Security
 
-## CLI
+SkySource can execute shell commands and operate authenticated browser sessions. Run it on a dedicated machine or in the supplied container, keep shell approvals enabled, back up persistent data and never mount sensitive host paths into the agent workspace. Do not enable automatic shell approval on an internet-exposed service.
 
-Set the server URL and, when enabled, the access token:
-
-```bash
-export SKYSOURCE_URL=http://localhost:8000
-export SKYSOURCE_ACCESS_TOKEN='your-token'
-python skysource.py agents
-python skysource.py chat "Inspect this repository, fix bugs and run the tests"
-python skysource.py status
-python skysource.py terminal "pytest -q"
-python skysource.py browser https://example.com
-python skysource.py new-agent Researcher "Research websites and produce concise cited reports"
-```
-
-## Agent browser tools
-
-The agent can use these tools during a task:
-- `browser_navigate`: open an HTTP or HTTPS URL.
-- `browser_snapshot`: inspect visible page text and controls.
-- `browser_click`: click a CSS selector.
-- `browser_type`: fill a field.
-- `browser_press`: press a key on a selected element.
-- `browser_screenshot`: save a screenshot to the workspace.
-
-Browser state is stored under `data/browser-profiles/<workspace-id>`. Treat browser sessions as sensitive: logged-in website sessions and cookies persist on disk.
-
-## Architecture
-
-- `app.py`: FastAPI application, SQLite persistence, agent loop, API and WebSocket events.
-- `browser_runtime.py`: persistent Playwright browser profiles and page operations.
-- `skysource.py`: terminal client.
-- `static/`: responsive web interface.
-- `data/`: database, browser profiles and agent workspaces.
-- `Dockerfile` / `docker-compose.yml`: portable runtime.
-
-## Security and deployment
-
-SkySource can execute shell commands and operate authenticated browser sessions. Run it in a dedicated container or VM, use a persistent volume, set a strong access token, keep shell approvals enabled, and never mount sensitive host paths into the agent workspace. Use HTTPS when accessed remotely.
-
-The current shell runs inside the SkySource application container; it is not yet a separate per-agent microVM. Do not treat the current Docker container as a hardened multi-tenant boundary or expose an untrusted public signup. For a public multi-user service, add per-user authentication, per-agent container isolation, encrypted credential storage, audit controls and resource quotas first.
+The current app is designed for one trusted owner per installation. Workspaces are organizational boundaries, not security boundaries between strangers. Do not run a public shared instance for untrusted users until per-user authentication, per-agent sandbox isolation, encrypted credential storage, audit controls and resource quotas are implemented.
 
 ## Development
 
