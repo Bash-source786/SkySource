@@ -178,6 +178,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#modelSelect").select_option("deepseek/deepseek-chat")
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer' && row.model_name==='deepseek/deepseek-chat')", timeout=10000)
             page.wait_for_function("document.querySelector('#settingsModal').classList.contains('hidden')")
+            page.locator("#settingsTop").click()
+            page.locator("#provider").select_option("deepseek")
+            page.locator("#saveSettings").click()
+            self.assertEqual(page.locator("#modelSelect").input_value(), "deepseek-chat")
+            self.assertEqual(page.locator("#modelSelect option[value='deepseek/deepseek-chat']").count(), 0)
 
             page.evaluate("() => window.SkySourceCloud.syncNow()")
             page.evaluate("""() => {
