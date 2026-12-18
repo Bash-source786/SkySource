@@ -1,5 +1,5 @@
-let project="default",activeAgent=null,ws=null;\nconst modelOptions=[["openai/gpt-4.1","GPT-4.1"],["openai/gpt-4.1-mini","GPT-4.1 mini"],["anthropic/claude-sonnet-4","Claude Sonnet 4"],["anthropic/claude-3.7-sonnet","Claude 3.7 Sonnet"],["google/gemini-2.5-pro","Gemini 2.5 Pro"],["google/gemini-2.5-flash","Gemini 2.5 Flash"],["deepseek/deepseek-chat-v3-0324","DeepSeek V3"],["deepseek/deepseek-r1","DeepSeek R1"],["meta-llama/llama-4-maverick","Llama 4 Maverick"]];
-const $=id=>document.getElementById(id);\nconst providerModels={
+let project="default",activeAgent=null,ws=null;\nconst $=id=>document.getElementById(id);
+const providerModels={
  "https://openrouter.ai/api/v1":[["openai/gpt-4.1","GPT-4.1"],["openai/gpt-4.1-mini","GPT-4.1 mini"],["anthropic/claude-sonnet-4","Claude Sonnet 4"],["anthropic/claude-3.7-sonnet","Claude 3.7 Sonnet"],["google/gemini-2.5-pro","Gemini 2.5 Pro"],["google/gemini-2.5-flash","Gemini 2.5 Flash"],["deepseek/deepseek-chat-v3-0324","DeepSeek V3"],["deepseek/deepseek-r1","DeepSeek R1"],["meta-llama/llama-4-maverick","Llama 4 Maverick"]],
  "https://api.openai.com/v1":[["gpt-4.1","GPT-4.1"],["gpt-4.1-mini","GPT-4.1 mini"],["o4-mini","o4-mini"]],
  "https://api.groq.com/openai/v1":[["llama-3.3-70b-versatile","Llama 3.3 70B"],["openai/gpt-oss-120b","GPT OSS 120B"]],
@@ -36,4 +36,4 @@ $("providerPreset").onchange=()=>{if($("providerPreset").value!=="custom"){$("ba
 $("saveSettings").onclick=async()=>{let d={base_url:$("baseUrl").value,model:$("model").value,auto_approve:$("autoApprove").checked};if($("apiKey").value)d.api_key=$("apiKey").value;await api("/api/settings",{method:"PUT",body:JSON.stringify(d)});$("settings").classList.add("hidden");$("apiKey").value="";activity("Settings saved","Provider configuration updated")};
 $("themeBtn").onclick=()=>document.body.classList.toggle("light");
 loadProjects().then(()=>selectProject("default","My workspace")).catch(e=>activity("Startup error",e.message));
-\nif("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("/static/sw.js").catch(()=>{});\n
+\nif("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("/static/sw.js").catch(()=>{});
