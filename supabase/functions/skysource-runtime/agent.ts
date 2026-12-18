@@ -657,6 +657,38 @@ export async function killTerminal(ownerId: string, terminalId: string) {
 }
 
 
+
+async function maintainAgentCheckpoints() {
+  const rows = await db().unsafe(
+    "select r.* from public.skysource_agent_runtimes r where r.checkpoint_pending=true and r.status='running' and r.sandbox_id is not null and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.updated_at asc limit 2",
+  );
+  let saved = 0;
+  let deferred = 0;
+  for (const row of rows) {
+    try {
+      const connected = await runtimeSandbox(String(row.owner_id), String(row.id));
+      if (connected.sandbox.status !== "RUNNING") {
+        deferred++;
+        continue;
+      }
+      const result = await checkpointRuntime(String(row.owner_id), String(row.id), connected.sandbox);
+      if (result.saved) saved++;
+      else deferred++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/not found|destroyed|does not exist|unknown sandbox/i.test(message)) {
+        await db().unsafe(
+          "update public.skysource_agent_runtimes set status='destroyed',sandbox_id=null,checkpoint_pending=false,updated_at=now() where id=$1 and owner_id=$2",
+          [row.id, row.owner_id],
+        );
+      } else {
+        deferred++;
+      }
+    }
+  }
+  return { saved, deferred };
+}
+
 async function maintainTerminalSessions() {
   const active = await db().unsafe(
     "select * from public.skysource_terminal_sessions where status='running' and last_input_at>now()-interval '15 minutes' order by last_input_at desc limit 5",
@@ -721,7 +753,9 @@ export async function runWorkerBatch() {
   }));
   let terminals = { maintained: 0, expired: 0 };
   try { terminals = await maintainTerminalSessions(); } catch {}
-  return { processed: outcomes.length, outcomes, terminals };
+  let checkpoints = { saved: 0, deferred: 0 };
+  try { checkpoints = await maintainAgentCheckpoints(); } catch {}
+  return { processed: outcomes.length, outcomes, terminals, checkpoints };
 }
 
 
