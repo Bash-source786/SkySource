@@ -41,3 +41,10 @@ Deno.test("Runtime foreign keys have supporting indexes", async () => {
   ]) assertStringIncludes(sql, index);
   assert(!/\\b(drop|truncate)\\s+(table|schema)\\b/i.test(sql), "Index migration must not remove user data.");
 });
+
+
+Deno.test("Runtime owner foreign key is indexed", async () => {
+  const sql = await Deno.readTextFile("supabase/migrations/202612180005_skysource_runtime_owner_index.sql");
+  assertStringIncludes(sql, "skysource_agent_runtimes_owner_idx");
+  assertStringIncludes(sql, "on public.skysource_agent_runtimes(owner_id)");
+});
