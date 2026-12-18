@@ -41,7 +41,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-The application and Chromium run in the container. The `./data` volume stores SQLite, workspaces and browser profiles across restarts.
+The application and Chromium run in the container. The `./data` volume stores SQLite, workspaces and browser profiles across restarts. For a free ephemeral host, configure the three Supabase variables above to enable compressed database/workspace snapshots. Browser profiles are not included in cloud snapshots.
 
 ## Environment variables
 
@@ -52,7 +52,10 @@ The application and Chromium run in the container. The `./data` volume stores SQ
 | `MODEL_API_KEY` | Model API key |
 | `DATA_DIR` | Persistent application data directory |
 | `AUTO_APPROVE` | Set to `true` to skip agent shell approval; default `false` |
-| `SKYSOURCE_ACCESS_TOKEN` | Optional bearer token protecting API and WebSocket access |
+| `SKYSOURCE_ACCESS_TOKEN` | Bearer token protecting API and WebSocket access |
+| `SUPABASE_URL` | Supabase project URL for optional free cloud snapshots |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key used by the server-side snapshot client |
+| `SKYSOURCE_CLOUD_TOKEN` | Separate secret required by the snapshot table's row-level security policy |
 
 Set a long random `SKYSOURCE_ACCESS_TOKEN` before exposing the service beyond localhost. The web UI will ask for it when connecting. Keep the service behind HTTPS and a reverse proxy with rate limiting.
 
