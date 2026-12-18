@@ -273,9 +273,15 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
   const output = String(result.stdout || "").trim().split("\\n").pop() || "{}";
   const parsed = JSON.parse(output);
   if (parsed.screenshot) {
-    if (task && task.id) await addEvent(task, "browser_screenshot", { dataUrl: "data:image/jpeg;base64," + parsed.screenshot, url: parsed.url, title: parsed.title });
-    delete parsed.screenshot;
-    parsed.screenshotCaptured = true;
+    const dataUrl = "data:image/jpeg;base64," + parsed.screenshot;
+    if (task && task.id) {
+      await addEvent(task, "browser_screenshot", { dataUrl, url: parsed.url, title: parsed.title });
+      delete parsed.screenshot;
+      parsed.screenshotCaptured = true;
+    } else {
+      parsed.dataUrl = dataUrl;
+      delete parsed.screenshot;
+    }
   }
   return parsed;
 }
