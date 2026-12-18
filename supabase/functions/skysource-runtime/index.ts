@@ -60,7 +60,8 @@ Deno.serve(async (req: Request) => {
       return withCors(json({
         ok: true,
         service: "skysource-runtime",
-        oauthConfigured: Boolean(Deno.env.get("RAILWAY_OAUTH_CLIENT_ID") && Deno.env.get("RAILWAY_OAUTH_CLIENT_SECRET")),
+        oauthRegistration: "automatic-on-first-connect",
+        databaseConfigured: Boolean(Deno.env.get("SUPABASE_DB_URL")),
         backgroundQueue: "scheduled",
       }), origin);
     }
