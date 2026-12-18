@@ -460,10 +460,10 @@ async function claimTask() {
     if (!rows.length) return null;
     const task = rows[0];
     await tx.unsafe(
-      "update public.skysource_tasks set status='running',lease_until=now()+interval '240 seconds',attempts=attempts+1,updated_at=now() where id=$1",
+      "update public.skysource_tasks set status='running',lease_until=now()+interval '240 seconds',updated_at=now() where id=$1",
       [task.id],
     );
-    return { ...task, status: "running", attempts: Number(task.attempts || 0) + 1 };
+    return { ...task, status: "running", attempts: Number(task.attempts || 0) };
   });
 }
 
@@ -517,7 +517,7 @@ async function processTask(task: Record<string, any>) {
   }
   const started = Date.now();
   let completed = false;
-  for (let step = 0; step < 4 && Date.now() - started < 40_000; step++) {
+  for (let step = 0; step < 2 && Date.now() - started < 40_000; step++) {
     const cancelled = await db().unsafe("select cancel_requested_at from public.skysource_tasks where id=$1", [task.id]);
     if (cancelled[0]?.cancel_requested_at) {
       await db().unsafe("update public.skysource_tasks set status='cancelled',lease_until=null,completed_at=now(),updated_at=now() where id=$1", [task.id]);
@@ -525,6 +525,8 @@ async function processTask(task: Record<string, any>) {
       return;
     }
     const message = await modelRequest(ownerId, task, agent, history);
+    const afterModel = await db().unsafe("select status,cancel_requested_at from public.skysource_tasks where id=$1", [task.id]);
+    if (afterModel[0]?.status === "cancelled" || afterModel[0]?.cancel_requested_at) return;
     history.push(message);
     if (message.content) await addEvent(task, "assistant_progress", { text: String(message.content).slice(0, 1500) });
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -543,7 +545,9 @@ async function processTask(task: Record<string, any>) {
       completed = true;
       break;
     }
-    for (const call of calls.slice(0, 4)) {
+    for (const call of calls.slice(0, 3)) {
+      const cancellation = await db().unsafe("select status,cancel_requested_at from public.skysource_tasks where id=$1", [task.id]);
+      if (cancellation[0]?.status === "cancelled" || cancellation[0]?.cancel_requested_at) return;
       const name = String(call.function?.name || "");
       let args: Record<string, any> = {};
       try { args = JSON.parse(call.function?.arguments || "{}"); } catch { args = {}; }
@@ -840,12 +844,18 @@ export async function runWorkerBatch() {
       return { taskId: task.id, result: "processed" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Background agent failed.";
-      const failed = Number(task.attempts || 0) >= 5;
+      const current = await db().unsafe("select status,cancel_requested_at,attempts from public.skysource_tasks where id=$1", [task.id]);
+      if (current[0]?.status === "cancelled" || current[0]?.cancel_requested_at) {
+        await db().unsafe("update public.skysource_tasks set status='cancelled',lease_until=null,completed_at=coalesce(completed_at,now()),updated_at=now() where id=$1 and status='running'", [task.id]);
+        return { taskId: task.id, result: "cancelled" };
+      }
+      const retries = Number(current[0]?.attempts ?? task.attempts ?? 0) + 1;
+      const failed = retries >= 5;
       await db().unsafe(
-        "update public.skysource_tasks set status=$1,error=$2,run_after=now()+interval '1 minute',lease_until=null,updated_at=now() where id=$3",
-        [failed ? "failed" : "queued", message.slice(0, 800), task.id],
+        "update public.skysource_tasks set status=$1,error=$2,attempts=$3,run_after=now()+interval '1 minute',lease_until=null,updated_at=now() where id=$4 and status='running' and cancel_requested_at is null",
+        [failed ? "failed" : "queued", message.slice(0, 800), retries, task.id],
       );
-      await addEvent(task, failed ? "failed" : "retrying", { message: message.slice(0, 500) });
+      await addEvent(task, failed ? "failed" : "retrying", { message: message.slice(0, 500), retries });
       return { taskId: task.id, result: failed ? "failed" : "retrying" };
     }
   }));
