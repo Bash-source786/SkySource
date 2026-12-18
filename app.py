@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
-from cloud_store import restore_snapshot, persist_snapshot
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -15,7 +14,6 @@ DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
 WORKSPACES = DATA / "workspaces"
 DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok=True)
 DB = DATA / "skysource.db"
-CLOUD_RESTORE_OK = restore_snapshot(DATA, DB)
 app = FastAPI(title="SkySource", version="0.1.0")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
@@ -33,18 +31,14 @@ def now(): return datetime.now(timezone.utc).isoformat()
 @contextmanager
 def db():
     c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
-    changed=False
     try:
         yield c
-        changed=c.total_changes > 0
         c.commit()
     except Exception:
         c.rollback()
         raise
     finally:
         c.close()
-    if changed and CLOUD_RESTORE_OK:
-        persist_snapshot(DATA, DB)
 def init():
     with db() as c:
         c.executescript("""
@@ -97,7 +91,8 @@ class BrowserNavigateIn(BaseModel): url:str
 @app.get("/",response_class=HTMLResponse)
 async def home(): return FileResponse(ROOT/"static/index.html")
 @app.get("/api/health")
-async def health(): return {"ok":True,"name":"SkySource","version":"0.1.0"}
+async def health():
+    return {"ok":True,"name":"SkySource","version":"0.2.0","runtime":"single-host","model_provider":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1"))}
 @app.get("/api/projects")
 async def projects():
     with db() as c: rows=c.execute("SELECT * FROM projects ORDER BY created").fetchall()
@@ -128,7 +123,7 @@ async def get_memories(pid:str,aid:str):
     return [dict(x) for x in rows]
 @app.get("/api/settings")
 async def get_settings():
-    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")),"model":setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
 @app.put("/api/settings")
 async def put_settings(x:SettingsIn):
     for k,v in x.model_dump(exclude_none=True).items(): save_setting(k,str(v).lower() if isinstance(v,bool) else v)
@@ -234,7 +229,6 @@ async def call_tool(pid,tid,aid,name,args):
         return p.read_text()[:30000]
     if name=="write_file":
         p=safe_path(pid,args["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(args["content"])
-        if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
         await event(pid,"file_changed",{"path":args["path"]},tid); return "File saved"
     if name=="list_files":
         p=safe_path(pid,args.get("path","")); return json.dumps([{"name":x.name,"directory":x.is_dir()} for x in sorted(p.iterdir())][:200])
@@ -253,7 +247,6 @@ async def call_tool(pid,tid,aid,name,args):
         try: out,_=await asyncio.wait_for(proc.communicate(),timeout=120)
         except asyncio.TimeoutError: proc.kill(); await proc.wait(); return "Command timed out after 120 seconds."
         result=out.decode(errors="replace")[-16000:]
-        if CLOUD_RESTORE_OK: persist_snapshot(DATA, DB)
         await event(pid,"terminal_output",{"command":command,"output":result,"exit_code":proc.returncode},tid)
         return f"Exit code: {proc.returncode}\n{result}"
     return "Unknown tool"
@@ -273,7 +266,9 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
         base=setting("base_url",os.getenv("MODEL_BASE_URL","https://api.openai.com/v1")).rstrip("/")
         model=model_override or setting("model",os.getenv("MODEL_NAME","gpt-4.1-mini"))
         key=setting("api_key",os.getenv("MODEL_API_KEY",""))
-        if not key: raise RuntimeError("Add a model API key in Settings before starting an agent.")
+        if not key and ("ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base):
+            key="ollama"
+        if not key: raise RuntimeError("No API key is configured. Use the bundled local Ollama model for free inference, or add a key for an optional hosted provider.")
         async with httpx.AsyncClient(timeout=180) as client:
             for turn in range(24):
                 response=await client.post(base+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json={"model":model,"messages":history,"tools":TOOLS,"tool_choice":"auto"})
