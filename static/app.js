@@ -1,7 +1,7 @@
 let project="default",activeAgent=null,ws=null;
 const $=id=>document.getElementById(id);
 const providerModels={
- "https://openrouter.ai/api/v1":[["openai/gpt-4.1","GPT-4.1"],["openai/gpt-4.1-mini","GPT-4.1 mini"],["anthropic/claude-sonnet-4","Claude Sonnet 4"],["anthropic/claude-3.7-sonnet","Claude 3.7 Sonnet"],["google/gemini-2.5-pro","Gemini 2.5 Pro"],["google/gemini-2.5-flash","Gemini 2.5 Flash"],["deepseek/deepseek-chat-v3-0324","DeepSeek V3"],["deepseek/deepseek-r1","DeepSeek R1"],["meta-llama/llama-4-maverick","Llama 4 Maverick"]],
+ "https://openrouter.ai/api/v1":[["openrouter/free","Auto-select free model"],["z-ai/glm-5.3:free","GLM 5.3 (free)"],["nvidia/nemotron-3.5-super-vl:free","Nemotron 3.5 Super VL (free)"],["nvidia/nemotron-3-ultra-550b-a55b:free","Nemotron 3 Ultra (free)"],["nvidia/nemotron-3.5-lightning:free","Nemotron 3.5 Lightning (free)"],["recursive/flint-v1.1:free","Flint 1.1 (free)"],["scaledown/toolcall:free","ScaleDown Toolcall (free)"],["google/gemma-4-31b-it:free","Gemma 4 31B (free)"],["google/gemma-4-26b-a4b-it:free","Gemma 4 26B (free)"],["openai/gpt-4.1","GPT-4.1"],["openai/gpt-4.1-mini","GPT-4.1 mini"],["anthropic/claude-sonnet-4","Claude Sonnet 4"],["google/gemini-2.5-pro","Gemini 2.5 Pro"],["deepseek/deepseek-chat-v3-0324","DeepSeek V3"]],
  "https://api.openai.com/v1":[["gpt-4.1","GPT-4.1"],["gpt-4.1-mini","GPT-4.1 mini"],["o4-mini","o4-mini"]],
  "https://api.groq.com/openai/v1":[["llama-3.3-70b-versatile","Llama 3.3 70B"],["openai/gpt-oss-120b","GPT OSS 120B"]],
  "https://api.deepseek.com/v1":[["deepseek-chat","DeepSeek Chat"],["deepseek-reasoner","DeepSeek Reasoner"]],
