@@ -22,6 +22,8 @@ jobs:
         run: |
           node --check studio/app.js
           node --check studio/cloud-auth.js
+      - name: Test Studio document structure
+        run: python -m unittest tests.test_studio_markup -v
       - name: Check required UI elements
         run: |
           python - <<'PY'
