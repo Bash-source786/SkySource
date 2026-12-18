@@ -43,7 +43,7 @@
       <div id="previewPane" class="preview-pane"><div class="preview-toolbar"><span class="traffic"><i></i><i></i><i></i></span><span id="previewLabel">Your preview will appear here</span><span class="preview-size">LIVE</span></div><iframe id="preview" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" srcdoc="<!doctype html><html lang='en'><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='font:14px system-ui;color:#8b93a3;background:#10151d;display:grid;place-items:center;min-height:90vh;margin:0'><main style='text-align:center'><div style='font-size:36px'>✳</div><h2 style='color:#e8edf5'>Your creation starts here</h2><p>Ask SkySource to build something.</p></main></body></html>"></iframe></div>
       <div id="codePane" class="code-pane hidden"><div class="file-rail"><div class="rail-head">FILES <button id="addFile" class="icon-button" aria-label="Add file">＋</button></div><div id="fileList"></div></div><div class="editor-wrap"><div class="editor-head"><span id="activeFile">No file selected</span><button id="downloadFile" class="quiet-button">Download</button></div><textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Select a file to edit its code…" aria-label="Code editor"></textarea><div class="editor-foot"><span id="editorLanguage">Plain text</span><span id="saveStatus">Saved locally</span></div></div></div>
       <div id="terminalPane" class="terminal-pane hidden">
-        <div class="terminal-toolbar"><span id="terminalStatus">Cloud computer not connected</span><button id="terminalStart" class="quiet-button">Start terminal</button><button id="terminalStop" class="quiet-button">Stop</button></div>
+        <div class="terminal-toolbar"><span id="terminalStatus">Cloud computer not connected</span><button id="terminalStart" class="quiet-button">Start terminal</button><button id="terminalStop" class="quiet-button">Stop</button><button id="cancelCloudTask" class="quiet-button">Cancel agent task</button><span class="terminal-idle-note">Sessions close after 15 minutes without input.</span></div>
         <pre id="terminalOutput" class="terminal-output" aria-live="polite">Connect a Railway computer in Settings to open a persistent cloud terminal.</pre>
         <form id="terminalForm" class="terminal-form"><span>›</span><input id="terminalInput" autocomplete="off" spellcheck="false" placeholder="Type a command or input…"><button type="submit">Send</button></form>
       </div>
@@ -73,7 +73,7 @@
 <div id="cloudKeyStatus" class="cloud-key-status">No cloud model key status loaded.</div>
 <div class="cloud-compute-card">
   <div class="cloud-card-title">ISOLATED CLOUD COMPUTER</div>
-  <p>Connect your own Railway account. SkySource creates an isolated Linux sandbox in the project you choose. It uses that account's available free credits and stops when its free capacity is exhausted. SkySource has no paid fallback.</p>
+  <p>Connect your own Railway account. Sandboxes require Priority Boarding to be enabled in your Railway workspace. Use a free Railway workspace with no paid overage or payment method. SkySource cannot set a Railway billing cap and never falls back to a paid runtime. Sandboxes sleep after 5 idle minutes and are destroyed after 10; project files sync to your SkySource account.</p>
   <div class="cloud-connect-row"><button id="railwayConnect" class="primary-button">Connect Railway</button><span id="railwayStatus">Not connected</span></div>
   <div id="railwayProjectPicker" class="hidden">
     <label>Railway project<select id="railwayProjectSelect"><option value="">Choose a project</option></select></label>
@@ -81,7 +81,7 @@
     <button id="railwaySaveSelection" class="quiet-button">Use this project</button>
   </div>
   <button id="railwayDisconnect" class="quiet-button hidden">Disconnect Railway</button>
-  <p class="cloud-small-note">Choose a project you control. Sandboxes use isolated networking and do not receive your Railway tokens or AI provider keys.</p>
+  <p class="cloud-small-note">Choose a project you control. Sandboxes use isolated networking and never receive Railway OAuth tokens or AI provider keys. Background tasks keep a computer active while they run; an unused terminal closes after 15 minutes.</p>
 </div>
 <div class="modal-actions"><button id="clearKey" class="quiet-button">Clear session key</button><button id="removeCloudKey" class="quiet-button">Remove saved key</button><button id="saveSettings" class="primary-button">Save settings</button></div>
 </div></div>
