@@ -42,3 +42,11 @@ def test_every_owner_policy_uses_verified_auth_uid():
     for policy in policies:
         if "_owner_" in policy or "_user_insert" in policy:
             assert "auth.uid()" in policy
+
+
+def test_browser_grants_exclude_anon_and_server_secrets():
+    grants = Path(__file__).parents[1] / "supabase" / "migrations" / "202612180002_skysource_restrict_client_grants.sql"
+    sql = grants.read_text(encoding="utf-8").lower()
+    assert "from anon" in sql
+    assert "revoke all on table public.skysource_provider_credentials from authenticated" in sql
+    assert "grant select on" in sql
