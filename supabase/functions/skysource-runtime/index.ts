@@ -74,9 +74,22 @@ Deno.serve(async (req: Request) => {
             and not has_table_privilege('authenticated','public.skysource_provider_credentials','select')) as server_only_ready
       `);
       const check = checks[0] || {};
+      const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+      const publishableKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ||
+        (() => {
+          const raw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+          if (!raw) return Deno.env.get("SUPABASE_ANON_KEY") || "";
+          try { return JSON.parse(raw).default || ""; } catch { return ""; }
+        })();
+      const authResponse = await fetch(supabaseUrl + "/auth/v1/settings", { headers: { apikey: publishableKey } });
+      if (!authResponse.ok) throw new Error("Could not verify public signup settings.");
+      const authSettings = await authResponse.json();
+      const authSignupEnabled = authSettings.disable_signup !== true;
+      const emailProviderEnabled = authSettings.external?.email !== false;
+      const emailConfirmationRequired = authSettings.mailer_autoconfirm !== true;
       const ready = Boolean(check.schema_ready && check.terminal_ready && check.worker_scheduled &&
         check.encryption_key_ready && check.worker_secret_ready && check.task_state_ready &&
-        check.generated_ids_ready && check.server_only_ready);
+        check.generated_ids_ready && check.server_only_ready && authSignupEnabled && emailProviderEnabled);
       return withCors(json({
         ok: ready,
         service: "skysource-runtime",
@@ -88,6 +101,9 @@ Deno.serve(async (req: Request) => {
         taskStateReady: Boolean(check.task_state_ready),
         generatedIdsReady: Boolean(check.generated_ids_ready),
         serverOnlyReady: Boolean(check.server_only_ready),
+        authSignupEnabled,
+        emailProviderEnabled,
+        emailConfirmationRequired,
       }, ready ? 200 : 503), origin);
     }
 
