@@ -36,7 +36,7 @@ to the Redirect URLs allow-list. Do not change the project-wide Site URL because
 
 ## Railway connection
 
-Railway OAuth client registration is automatic on the first connection. The server stores the confidential client credentials and each user's refresh token in Supabase Vault. Users do not need to create an OAuth application or paste a Railway token into SkySource.
+Railway OAuth client registration is automatic on the first connection. The server stores the confidential OAuth client credentials in Supabase Vault. Each user's refresh token is separately encrypted with the SkySource AES-256-GCM key and stored in the owner-scoped provider credentials table. Users do not need to create an OAuth application or paste a Railway token into SkySource.
 
 1. Railway Sandboxes are available on Railway plans that support sandbox usage; the account owner authorizes the specific project or projects SkySource may use.
 2. Sign in to SkySource and choose Connect Railway in Settings.
@@ -46,9 +46,9 @@ Each agent receives a separate sandbox. Sandboxes use isolated networking and ar
 
 ## Free usage and persistence
 
-SkySource requests 2 vCPU and 2 GB memory per sandbox, is automatically destroyed after 5 idle minutes on Railway Free/Trial workspaces. SkySource saves project files in Supabase and checkpoints the full filesystem; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its durable session while the sandbox is active. It checkpoints the full filesystem and browser profile. The background worker restores from the latest checkpoint when a new sandbox is required. An old running process or terminal session is not resumed; users can start a new terminal. Project text files are separately synchronized to Supabase.
+SkySource requests 2 vCPU and 2 GB memory per sandbox. On Railway Free/Trial workspaces, Railway automatically destroys an idle sandbox after five minutes. SkySource saves project files in Supabase and checkpoints the full filesystem and browser profile; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its session while the sandbox is active, but an old process or terminal session is not resumed after the sandbox is destroyed. Project text files are separately synchronized to Supabase.
 
-The Railway free Trial has a finite named-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per environment and evicts the oldest inactive SkySource checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
+The Railway free Trial has a finite named-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per connected Railway account and environment, and only evicts that account's oldest inactive checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
 
 SkySource does not control Railway billing and cannot set a provider-side spending cap through the available integration. For a strict £0 limit, use a Railway free workspace with no payment method or paid overage enabled. SkySource never silently upgrades a plan or falls back to paid compute. AI inference is billed or rate-limited according to the selected model provider; add a provider key in Settings and review that provider's terms.
 
