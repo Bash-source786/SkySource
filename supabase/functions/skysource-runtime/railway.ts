@@ -331,8 +331,8 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       return { row: current[0], create: false, capacity: false };
     }
     const active = await tx.unsafe(
-      "select count(*)::int as count from public.skysource_agent_runtimes where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4) and ((status='provisioning' and updated_at>now()-interval '4 minutes') or (status in ('running','sleeping') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'))",
-      [access.projectId, access.environmentId, ownerId, agentId],
+      "select count(*)::int as count from public.skysource_agent_runtimes where project_id=$1 and environment_id=$2 and ((status='provisioning' and updated_at>now()-interval '4 minutes') or (status in ('running','sleeping','failed','destroying') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'))",
+      [access.projectId, access.environmentId],
     );
     if (Number(active[0]?.count || 0) >= 8) {
       return { row: null, create: false, capacity: true };
