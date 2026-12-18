@@ -96,6 +96,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
                 lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
             )
+            page.route(
+                "https://vemddzmdagamlvbiorvq.supabase.co/auth/v1/settings",
+                lambda route: route.fulfill(status=200, content_type="application/json",
+                    body='{"disable_signup":false,"external":{"email":true},"mailer_autoconfirm":false}'),
+            )
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.add_init_script(
                 """window.prompt=(message, fallback)=>message.includes('Name')?'Safari agent':'A mobile coding assistant';"""
@@ -128,6 +133,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
                 lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
             )
+            page.route(
+                "https://vemddzmdagamlvbiorvq.supabase.co/auth/v1/settings",
+                lambda route: route.fulfill(status=200, content_type="application/json",
+                    body='{"disable_signup":false,"external":{"email":true},"mailer_autoconfirm":false}'),
+            )
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.add_init_script(
                 """window.prompt=(message, fallback)=>message.includes('Name')?'Mobile agent':'A focused coding assistant';"""
@@ -147,6 +157,8 @@ class StudioBrowserSmokeTests(unittest.TestCase):
 
             page.locator("#accountOpen").click()
             self.assertTrue(page.locator("#accountModal").is_visible())
+            page.wait_for_function("document.querySelector('#authSetupNotice').textContent.includes('custom SMTP')")
+            self.assertTrue(page.locator("#authSetupNotice").is_visible())
             page.locator("#authMode").click()
             self.assertEqual(page.locator("#authSubmit").inner_text(), "Create account")
             page.locator("#authMode").click()
