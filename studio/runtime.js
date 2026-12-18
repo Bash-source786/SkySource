@@ -376,10 +376,17 @@
       const latest = await invoke("terminal/latest", { query: "?agentId=" + encodeURIComponent(p.agentId) }, "GET");
       if (latest.terminal) {
         state.terminalId = latest.terminal.id;
-        if ($("terminalStatus")) $("terminalStatus").textContent = "Reconnected to persistent terminal";
-        stopTerminalPolling();
-        pollTerminal();
-        return;
+        try {
+          const check = await invoke("terminal/poll", { terminalId: state.terminalId });
+          (check.records || []).forEach((record) => appendTerminal(terminalRecordText(record)));
+          if (check.status === "running") {
+            if ($("terminalStatus")) $("terminalStatus").textContent = "Reconnected to persistent terminal";
+            stopTerminalPolling();
+            pollTerminal();
+            return;
+          }
+        } catch {}
+        state.terminalId = null;
       }
       const runtime = await invoke("runtime/ensure", { workspaceId: p.id, agentId: p.agentId });
       if (runtime.status !== "running") {
