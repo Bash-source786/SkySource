@@ -64,11 +64,19 @@ Deno.serve(async (req: Request) => {
           exists(select 1 from cron.job where jobname='skysource-agent-worker') as worker_scheduled,
           exists(select 1 from vault.decrypted_secrets where name='skysource_encryption_key') as encryption_key_ready,
           exists(select 1 from vault.decrypted_secrets where name='skysource_worker_secret') as worker_secret_ready,
-          exists(select 1 from pg_constraint where conrelid='public.skysource_tasks'::regclass and conname='skysource_tasks_status_check' and pg_get_constraintdef(oid) like '%completed%') as task_state_ready
+          exists(select 1 from pg_constraint where conrelid='public.skysource_tasks'::regclass and conname='skysource_tasks_status_check' and pg_get_constraintdef(oid) like '%completed%') as task_state_ready,
+          (select count(*)=2 from pg_attribute where attrelid in ('public.skysource_task_events'::regclass,'public.skysource_usage_ledger'::regclass) and attname='id' and attidentity in ('a','d')) as generated_ids_ready,
+          (exists(select 1 from pg_policies where schemaname='public' and tablename='skysource_oauth_states' and policyname='skysource_oauth_states_deny_client_access')
+            and exists(select 1 from pg_policies where schemaname='public' and tablename='skysource_provider_credentials' and policyname='skysource_provider_credentials_deny_client_access')
+            and not has_table_privilege('anon','public.skysource_oauth_states','select')
+            and not has_table_privilege('authenticated','public.skysource_oauth_states','select')
+            and not has_table_privilege('anon','public.skysource_provider_credentials','select')
+            and not has_table_privilege('authenticated','public.skysource_provider_credentials','select')) as server_only_ready
       `);
       const check = checks[0] || {};
       const ready = Boolean(check.schema_ready && check.terminal_ready && check.worker_scheduled &&
-        check.encryption_key_ready && check.worker_secret_ready && check.task_state_ready);
+        check.encryption_key_ready && check.worker_secret_ready && check.task_state_ready &&
+        check.generated_ids_ready && check.server_only_ready);
       return withCors(json({
         ok: ready,
         service: "skysource-runtime",
@@ -78,6 +86,8 @@ Deno.serve(async (req: Request) => {
         workerScheduled: Boolean(check.worker_scheduled),
         vaultReady: Boolean(check.encryption_key_ready && check.worker_secret_ready),
         taskStateReady: Boolean(check.task_state_ready),
+        generatedIdsReady: Boolean(check.generated_ids_ready),
+        serverOnlyReady: Boolean(check.server_only_ready),
       }, ready ? 200 : 503), origin);
     }
 
