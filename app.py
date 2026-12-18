@@ -1,7 +1,6 @@
-import asyncio, json, os, sqlite3, uuid, shlex
+import asyncio, json, os, sqlite3, uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 import httpx
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse
@@ -36,8 +35,7 @@ def init():
 init()
 
 def setting(k, default=""):
-    with db() as c:
-        r=c.execute("SELECT value FROM settings WHERE key=?",(k,)).fetchone()
+    with db() as c: r=c.execute("SELECT value FROM settings WHERE key=?",(k,)).fetchone()
     return r["value"] if r else os.getenv(k.upper(), default)
 def save_setting(k,v):
     with db() as c: c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,v))
@@ -56,12 +54,11 @@ async def event(pid, typ, data, task_id=None):
         try: await ws.send_json(payload)
         except Exception: SOCKETS[pid].discard(ws)
 
-class ChatIn(BaseModel):
-    project_id:str="default"
-    message:str
+class ChatIn(BaseModel): project_id:str="default"; message:str
 class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
 class ProjectIn(BaseModel): name:str
+class TerminalIn(BaseModel): project_id:str="default"; command:str
 
 @app.get("/",response_class=HTMLResponse)
 async def home(): return FileResponse(ROOT/"static/index.html")
@@ -108,6 +105,17 @@ async def chat(x:ChatIn):
         c.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None))
     RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,x.message))
     return {"task_id":tid,"status":"queued"}
+@app.post("/api/terminal")
+async def terminal(x:TerminalIn):
+    root=workspace(x.project_id)
+    if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
+    proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+    try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
+    result=output.decode(errors="replace")[-16000:]
+    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode})
+    return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
     task=RUNNING.get(tid)
@@ -132,7 +140,7 @@ TOOLS=[
  {"type":"function","function":{"name":"write_file","description":"Create or replace a UTF-8 file in the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
  {"type":"function","function":{"name":"list_files","description":"List files and folders in the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}
 ]
-SYSTEM="""You are SkySource, a persistent autonomous computer and coding agent. Work toward the user's requested outcome, not just advice. Inspect before changing, make focused edits, run relevant tests, explain results and keep going until done or blocked. You have a project workspace and tools for shell and files. Never claim an action succeeded unless its tool result confirms it. Prefer safe, reversible actions. Do not access files outside the workspace. Ask for approval before consequential shell commands unless auto-approval is enabled. Keep progress updates concise."""
+SYSTEM="""You are SkySource, a persistent autonomous coding and computer-use agent. Work toward the user's requested outcome, not just advice. Inspect before changing, make focused edits, run relevant tests, explain results and keep going until done or blocked. You have a project workspace and tools for shell and files. Never claim an action succeeded unless its tool result confirms it. Prefer safe, reversible actions. Do not access files outside the workspace. Ask for approval before consequential shell commands unless auto-approval is enabled. Keep progress updates concise."""
 async def call_tool(pid,tid,name,args):
     if name=="read_file":
         p=safe_path(pid,args["path"])
@@ -147,7 +155,6 @@ async def call_tool(pid,tid,name,args):
         command=args["command"]
         if len(command)>4000: return "Command too long"
         if setting("auto_approve",os.getenv("AUTO_APPROVE","false"))!="true":
-            eid=None
             with db() as c:
                 cur=c.execute("INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",(pid,tid,"approval_required",json.dumps({"command":command,"decision":"pending"}),now())); eid=cur.lastrowid
             future=asyncio.get_running_loop().create_future(); APPROVALS[eid]=future
