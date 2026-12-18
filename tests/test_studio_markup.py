@@ -50,6 +50,7 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn("accountOpen", self.parser.ids)
         self.assertIn("agentNameInput", self.parser.ids)
         self.assertIn("agentInstructionsInput", self.parser.ids)
+        self.assertIn("agentMemoryInput", self.parser.ids)
         self.assertNotIn("accountModal", self.parser.iframe_ids)
         self.assertNotIn("accountOpen", self.parser.iframe_ids)
 
