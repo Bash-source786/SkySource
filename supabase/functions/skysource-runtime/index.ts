@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { authenticate, corsHeaders, json, vaultSecret } from "./db.ts";
+import { authenticate, corsHeaders, db, json, vaultSecret } from "./db.ts";
 import { completeRailwayOAuth, startRailwayOAuth, railwayConnection, listRailwayProjects, selectRailwayEnvironment, disconnectRailway, destroyRuntime } from "./railway.ts";
 import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch, browserActionForUser, latestAgentTask, latestTerminalSession } from "./agent.ts";
 
@@ -57,13 +57,28 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (req.method === "GET" && route === "health") {
+      const checks = await db().unsafe(`
+        select
+          to_regclass('public.skysource_agent_runtimes') is not null as schema_ready,
+          to_regclass('public.skysource_terminal_sessions') is not null as terminal_ready,
+          exists(select 1 from cron.job where jobname='skysource-agent-worker') as worker_scheduled,
+          exists(select 1 from vault.decrypted_secrets where name='skysource_encryption_key') as encryption_key_ready,
+          exists(select 1 from vault.decrypted_secrets where name='skysource_worker_secret') as worker_secret_ready,
+          exists(select 1 from pg_constraint where conrelid='public.skysource_tasks'::regclass and conname='skysource_tasks_status_check' and pg_get_constraintdef(oid) like '%completed%') as task_state_ready
+      `);
+      const check = checks[0] || {};
+      const ready = Boolean(check.schema_ready && check.terminal_ready && check.worker_scheduled &&
+        check.encryption_key_ready && check.worker_secret_ready && check.task_state_ready);
       return withCors(json({
-        ok: true,
+        ok: ready,
         service: "skysource-runtime",
         oauthRegistration: "automatic-on-first-connect",
-        databaseConfigured: Boolean(Deno.env.get("SUPABASE_DB_URL")),
-        backgroundQueue: "scheduled",
-      }), origin);
+        databaseConfigured: true,
+        schemaReady: Boolean(check.schema_ready && check.terminal_ready),
+        workerScheduled: Boolean(check.worker_scheduled),
+        vaultReady: Boolean(check.encryption_key_ready && check.worker_secret_ready),
+        taskStateReady: Boolean(check.task_state_ready),
+      }, ready ? 200 : 503), origin);
     }
 
     if (req.method === "GET" && route === "railway/callback") {
