@@ -57,6 +57,7 @@ create table if not exists public.skysource_agent_runtimes (
   status text not null default 'provisioning'
     check (status in ('provisioning','running','sleeping','destroying','destroyed','failed')),
   checkpoint_name text,
+  checkpointed_at timestamptz,
   last_heartbeat_at timestamptz,
   expires_at timestamptz,
   created_at timestamptz not null default now(),
