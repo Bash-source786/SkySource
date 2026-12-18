@@ -171,6 +171,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#agentNameInput").fill("Research Engineer")
             page.locator("#agentInstructionsInput").fill("Plan carefully, write maintainable code and verify changes.")
             page.locator("#agentMemoryInput").fill("The user prefers concise plans and verified changes.")
+            page.locator("#provider").select_option("openrouter")
             page.locator("#saveSettings").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer')", timeout=10000)
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_memories?.some(row=>row.content==='The user prefers concise plans and verified changes.')", timeout=10000)
