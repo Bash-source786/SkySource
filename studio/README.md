@@ -15,15 +15,15 @@ A responsive, multi-agent coding workspace for desktop, tablet and mobile browse
 
 ### Cloud computer lifecycle
 
-Each agent gets its own Railway sandbox in the project and environment selected by its owner. The sandbox uses isolated networking, 2 vCPU and 2 GB memory, sleeps after 5 idle minutes and is destroyed after 10 idle minutes. SkySource checkpoints the full filesystem and browser profile after agent work and terminal/browser activity. A restored sandbox keeps files, installed packages and browser profile, but does not resume an old running process or terminal session.
+Each agent gets its own Railway sandbox in the project and environment selected by its owner. The sandbox uses isolated networking, 2 vCPU and 2 GB memory. On Railway Free/Trial, Railway destroys an idle sandbox after five minutes; SkySource restores a new one from its latest checkpoint and Supabase file sync. SkySource checkpoints the full filesystem and browser profile after agent work and terminal/browser activity. A restored sandbox keeps files, installed packages and browser profile, but does not resume an old running process or terminal session.
 
-The free Railway Trial allows a limited number of named checkpoints per environment. SkySource manages up to eight agent checkpoints per environment and evicts the oldest inactive SkySource checkpoint when necessary. Project text files are separately synced to Supabase, so losing a full checkpoint does not remove the project source. Railway quotas, free credits and feature availability are controlled by Railway, not SkySource.
+The free Railway Trial allows a limited number of named checkpoints per environment. SkySource manages up to eight checkpoints per connected Railway account and environment and only evicts that account's oldest inactive checkpoint. Project text files are separately synced to Supabase, so losing a full checkpoint does not remove the project source. Railway quotas, free credits and feature availability are controlled by Railway, not SkySource.
 
 ### Required account setup
 
 - Supabase Auth Redirect URLs must include https://skysource-studio-live.onrender.com/**. Do not change the shared Supabase Site URL.
 - The SkySource Edge Function and runtime migration must be deployed/applied to the linked Supabase project.
-- The Railway workspace must have Sandboxes enabled through Priority Boarding. Connect Railway in Studio Settings, authorize project access and select a project/environment.
+- Connect Railway in Studio Settings, authorize access to the project you want to use and select its environment.
 - Use a Railway free workspace with no payment method or paid overage if you require a strict £0 spend. SkySource does not control Railway billing and cannot set a provider-side spending cap. It never silently upgrades or falls back to a paid runtime.
 - AI inference is provided by the model provider. Add a provider key in Settings. The key is encrypted by SkySource and used by the server-side agent worker; model-provider usage may still be billable.
 
