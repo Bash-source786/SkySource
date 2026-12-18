@@ -145,6 +145,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
               tables.skysource_files.push({workspace_id:project.id,owner_id:'test-user-1',path:'remote-only.txt',content:'Created on another device',updated_at:new Date(Date.now()+10000).toISOString(),deleted_at:null});
               localStorage.setItem('__mockTables', JSON.stringify(tables));
             }""")
+            page.locator('.tab[data-tab="code"]').click()
             page.locator("#editor").fill("LOCAL VERSION")
             page.wait_for_function("""() => {
               const project = window.SkySourceStudio.getCurrent();
