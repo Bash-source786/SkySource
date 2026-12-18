@@ -134,6 +134,24 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#modelSelect").select_option("deepseek/deepseek-chat")
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer' && row.model_name==='deepseek/deepseek-chat')", timeout=10000)
 
+            page.evaluate("""() => {
+              const project = window.SkySourceStudio.getCurrent();
+              const tables = JSON.parse(localStorage.getItem('__mockTables') || '{}');
+              const row = (tables.skysource_files || []).find(file => file.workspace_id === project.id && file.path === 'index.html');
+              row.content = 'REMOTE VERSION';
+              row.updated_at = new Date(Date.now() + 5000).toISOString();
+              tables.skysource_files = tables.skysource_files || [];
+              tables.skysource_files.push({workspace_id:project.id,owner_id:'test-user-1',path:'remote-only.txt',content:'Created on another device',updated_at:new Date(Date.now()+10000).toISOString(),deleted_at:null});
+              localStorage.setItem('__mockTables', JSON.stringify(tables));
+            }""")
+            page.locator("#editor").fill("LOCAL VERSION")
+            page.wait_for_function("""() => {
+              const project = window.SkySourceStudio.getCurrent();
+              return project.files['index.html'] === 'REMOTE VERSION' &&
+                Object.keys(project.files).some(path => path.includes('.conflict-local-')) &&
+                project.files['remote-only.txt'] === 'Created on another device';
+            }""", timeout=15000)
+
             page.locator("#newProject").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Mobile agent')", timeout=10000)
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
