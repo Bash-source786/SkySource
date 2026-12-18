@@ -72,6 +72,11 @@ async function oauthConfig() {
   });
 }
 
+export async function ensureRailwayOAuthClient() {
+  const config = await oauthConfig();
+  return { clientId: config.clientId, redirectUri: config.redirectUri };
+}
+
 async function tokenRequest(body: Record<string, string>) {
   const config = await oauthConfig();
   const response = await fetch(RAILWAY_OAUTH + "/token", {
