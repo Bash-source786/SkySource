@@ -686,24 +686,16 @@ async function maintainTerminalSessions() {
 }
 
 export async function runWorkerBatch() {
-  const outcomes: Array<Record<string, unknown>> = [];
-  for (let i = 0; i < 2; i++) {
-    const task = await db().begin(async (tx) => {
-      const rows = await tx.unsafe(
-        "select * from public.skysource_tasks where status in ('queued','running') and run_after<=now() and (lease_until is null or lease_until<now()) and cancel_requested_at is null order by created_at for update skip locked limit 1",
-      );
-      if (!rows.length) return null;
-      const item = rows[0];
-      await tx.unsafe(
-        "update public.skysource_tasks set status='running',lease_until=now()+interval '55 seconds',attempts=attempts+1,updated_at=now() where id=$1",
-        [item.id],
-      );
-      return { ...item, status: "running", attempts: Number(item.attempts || 0) + 1 };
-    });
+  const tasks: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < 3; i++) {
+    const task = await claimTask();
     if (!task) break;
+    tasks.push(task);
+  }
+  const outcomes = await Promise.all(tasks.map(async (task) => {
     try {
       await processTask(task);
-      outcomes.push({ taskId: task.id, result: "processed" });
+      return { taskId: task.id, result: "processed" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Background agent failed.";
       const failed = Number(task.attempts || 0) >= 5;
@@ -712,10 +704,12 @@ export async function runWorkerBatch() {
         [failed ? "failed" : "queued", message.slice(0, 800), task.id],
       );
       await addEvent(task, failed ? "failed" : "retrying", { message: message.slice(0, 500) });
-      outcomes.push({ taskId: task.id, result: failed ? "failed" : "retrying" });
+      return { taskId: task.id, result: failed ? "failed" : "retrying" };
     }
-  }
-  return { processed: outcomes.length, outcomes };
+  }));
+  let terminals = { maintained: 0, expired: 0 };
+  try { terminals = await maintainTerminalSessions(); } catch {}
+  return { processed: outcomes.length, outcomes, terminals };
 }
 
 
