@@ -24,8 +24,9 @@ The Railway runtime migration is:
 4. supabase/migrations/202612180004_skysource_runtime_fk_indexes.sql
 5. supabase/migrations/202612180005_skysource_runtime_owner_index.sql
 6. supabase/migrations/202612180006_skysource_runtime_identity_sequences.sql
+7. supabase/migrations/202612180007_skysource_server_only_rls.sql
 
-They add only SkySource-specific columns, indexes and tables; enable pg_cron and pg_net; generate the server encryption and worker secrets in Vault; schedule the worker once per minute; index all runtime foreign keys; and give task events and usage records generated IDs. They do not alter BasePay tables, profiles or shared authentication settings.
+They add only SkySource-specific columns, indexes and tables; enable pg_cron and pg_net; generate the server encryption and worker secrets in Vault; schedule the worker once per minute; index all runtime foreign keys; give task events and usage records generated IDs; and explicitly deny browser roles access to OAuth state and provider credentials. They do not alter BasePay tables, profiles or shared authentication settings.
 
 The Edge Function source is in supabase/functions/skysource-runtime/. Deploy it with JWT verification disabled because it performs its own Supabase Auth user validation and uses a separate Vault-backed secret for the scheduled worker. The browser receives only the Supabase publishable key. SUPABASE_DB_URL, SUPABASE_URL and the publishable-key environment values are supplied by the Supabase Edge Runtime.
 
