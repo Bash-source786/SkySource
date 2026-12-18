@@ -1,0 +1,35 @@
+name: Studio checks
+on:
+  push:
+    paths:
+      - 'studio/**'
+      - 'render.yaml'
+      - '.github/workflows/studio.yml'
+  pull_request:
+    paths:
+      - 'studio/**'
+      - 'render.yaml'
+      - '.github/workflows/studio.yml'
+jobs:
+  static-studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: node --check studio/app.js
+      - name: Check required UI elements
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          html = Path('studio/index.html').read_text()
+          js = Path('studio/app.js').read_text()
+          required = ['projectList', 'chatForm', 'preview', 'codePane', 'settingsModal', 'apiKey']
+          for item in required:
+              assert f'id="{item}"' in html, f'missing HTML element: {item}'
+          for item in ['list_files', 'read_file', 'write_file', 'delete_file', 'finish']:
+              assert f'name:"{item}"' in js or f'name: "{item}"' in js, f'missing agent tool: {item}'
+          print('Studio UI and agent tools present')
+          PY
