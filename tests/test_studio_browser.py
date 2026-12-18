@@ -135,6 +135,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer' && row.model_name==='deepseek/deepseek-chat')", timeout=10000)
             page.wait_for_function("document.querySelector('#settingsModal').classList.contains('hidden')")
 
+            page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
             page.evaluate("""() => {
               const project = window.SkySourceStudio.getCurrent();
               const tables = JSON.parse(localStorage.getItem('__mockTables') || '{}');
