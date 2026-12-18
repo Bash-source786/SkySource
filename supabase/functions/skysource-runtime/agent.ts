@@ -402,7 +402,7 @@ async function executeTool(ownerId: string, task: Record<string, any>, runtimeId
     if (content.length > 1_000_000) throw new Error("File is larger than the 1 MB cloud editor limit.");
     await sandbox.files.write("/workspace/" + path, content);
     await db().unsafe(
-      "insert into public.skysource_files(owner_id,workspace_id,path,content,updated_at) values($1,$2,$3,$4,now()) on conflict(workspace_id,path) do update set content=excluded.content,updated_at=now()",
+      "insert into public.skysource_files(owner_id,workspace_id,path,content,updated_at,deleted_at) values($1,$2,$3,$4,now(),null) on conflict(workspace_id,path) do update set content=excluded.content,updated_at=now(),deleted_at=null",
       [ownerId, task.workspace_id, path, content],
     );
     return { written: true, path, characters: content.length };
@@ -410,7 +410,7 @@ async function executeTool(ownerId: string, task: Record<string, any>, runtimeId
   if (name === "file_delete") {
     const path = safeProjectPath(String(args.path || ""));
     await sandbox.files.remove("/workspace/" + path);
-    await db().unsafe("delete from public.skysource_files where owner_id=$1 and workspace_id=$2 and path=$3", [ownerId, task.workspace_id, path]);
+    await db().unsafe("update public.skysource_files set deleted_at=now(),updated_at=now() where owner_id=$1 and workspace_id=$2 and path=$3 and deleted_at is null", [ownerId, task.workspace_id, path]);
     return { deleted: true, path };
   }
   if (name === "browser_open") {
@@ -472,7 +472,7 @@ async function claimTask() {
 async function processTask(task: Record<string, any>) {
   const ownerId = String(task.owner_id);
   const agents = await db().unsafe(
-    "select a.*,m.content as memory from public.skysource_agents a left join public.skysource_memories m on m.agent_id=a.id and m.owner_id=a.owner_id where a.id=$1 and a.workspace_id=$2 and a.owner_id=$3 limit 1",
+    "select a.*,coalesce((select string_agg(m.content,E'\\n\\n' order by m.created_at desc) from public.skysource_memories m where m.agent_id=a.id and m.workspace_id=a.workspace_id and m.owner_id=a.owner_id),'') as memory from public.skysource_agents a where a.id=$1 and a.workspace_id=$2 and a.owner_id=$3 limit 1",
     [task.agent_id, task.workspace_id, ownerId],
   );
   if (!agents.length) throw new Error("The agent configuration no longer exists.");
@@ -503,14 +503,18 @@ async function processTask(task: Record<string, any>) {
   }
   await sandbox.heartbeat();
   let state = (task.agent_state || {}) as Record<string, any>;
-  if (!state.hydrated) {
-    const count = await hydrateWorkspace(ownerId, String(task.workspace_id), sandbox);
-    state.hydrated = true;
-    await addEvent(task, "workspace_ready", { files: count });
+  const restored = String(state.runtimeSandboxId || "") !== String(runtime.sandbox_id);
+  const hydratedFiles = await hydrateWorkspace(ownerId, String(task.workspace_id), sandbox);
+  const syncResult = await syncWorkspaceToDb(ownerId, String(task.workspace_id), sandbox);
+  state.hydrated = true;
+  state.runtimeSandboxId = String(runtime.sandbox_id);
+  if (restored || !state.workspaceReady) {
+    await addEvent(task, "workspace_ready", { files: hydratedFiles, synced: syncResult.files, conflicts: syncResult.conflicts, restored });
+    state.workspaceReady = true;
   }
   let history = Array.isArray(state.history) ? state.history as any[] : await initialHistory(task, { ...agent, memory: agent.memory || "" });
-  if (!Array.isArray(state.history)) {
-    const files = await db().unsafe("select path from public.skysource_files where owner_id=$1 and workspace_id=$2 order by path limit 200", [ownerId, task.workspace_id]);
+  const files = await db().unsafe("select path from public.skysource_files where owner_id=$1 and workspace_id=$2 and deleted_at is null order by path limit 200", [ownerId, task.workspace_id]);
+  if (history[0]?.role === "system") {
     history[0].content = systemPrompt({ ...agent, memory: agent.memory || "" }, files.map((f: any) => String(f.path)));
   }
   const started = Date.now();
@@ -563,6 +567,7 @@ async function processTask(task: Record<string, any>) {
     );
   }
   if (!completed) {
+    await syncWorkspaceToDb(ownerId, String(task.workspace_id), sandbox);
     state.history = history;
     await db().unsafe(
       "update public.skysource_tasks set status='queued',run_after=now()+interval '1 minute',lease_until=null,agent_state=$1::jsonb,last_progress_at=now(),updated_at=now() where id=$2",
@@ -661,7 +666,10 @@ export async function ensureAgentRuntime(ownerId: string, workspaceId: string, a
       await connected.sandbox.exec("pwd");
       await connected.sandbox.refresh();
     }
-    if (connected.sandbox.status === "RUNNING") await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
+    if (connected.sandbox.status === "RUNNING") {
+      await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
+      await syncWorkspaceToDb(ownerId, workspaceId, connected.sandbox);
+    }
     return { runtimeId: runtime.id, status: String(connected.sandbox.status).toLowerCase(), sandboxId: runtime.sandbox_id || null };
   }
   return { runtimeId: runtime.id, status: runtime.status, sandboxId: runtime.sandbox_id || null };
@@ -861,6 +869,8 @@ export async function browserActionForUser(ownerId: string, input: Record<string
   if (connected.sandbox.status === "RUNNING") {
     await connected.sandbox.exec("pwd");
     await connected.sandbox.refresh();
+    await hydrateWorkspace(ownerId, workspaceId, connected.sandbox);
+    await syncWorkspaceToDb(ownerId, workspaceId, connected.sandbox);
   }
   if (connected.sandbox.status !== "RUNNING") return { status: String(connected.sandbox.status).toLowerCase(), runtimeId: runtime.runtimeId, message: "The cloud computer is waking up. Try again shortly." };
   const syntheticTask = { id: null, owner_id: ownerId, workspace_id: workspaceId };
