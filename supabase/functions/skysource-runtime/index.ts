@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { authenticate, corsHeaders, json, vaultSecret } from "./db.ts";
 import { completeRailwayOAuth, startRailwayOAuth, railwayConnection, listRailwayProjects, selectRailwayEnvironment, disconnectRailway, destroyRuntime } from "./railway.ts";
-import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch } from "./agent.ts";
+import { saveProviderCredential, listProviderCredentials, deleteProviderCredential, ensureAgentRuntime, agentRuntimeStatus, startTerminalSession, pollTerminal, inputTerminal, killTerminal, startAgentTask, taskStatus, cancelAgentTask, runWorkerBatch, browserActionForUser } from "./agent.ts";
 
 function routeName(url: URL) {
   const parts = url.pathname.split("/").filter(Boolean);
@@ -125,6 +125,9 @@ Deno.serve(async (req: Request) => {
     }
     if (req.method === "POST" && route === "terminal/kill") {
       return withCors(json(await killTerminal(user.id, String(input.terminalId || ""))), origin);
+    }
+    if (req.method === "POST" && route === "browser/action") {
+      return withCors(json(await browserActionForUser(user.id, input)), origin);
     }
 
     if (req.method === "POST" && route === "agent/start") {
