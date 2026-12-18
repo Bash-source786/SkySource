@@ -321,7 +321,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
     }
   }
   const active = await db().unsafe(
-    "select count(*)::int as count from public.skysource_agent_runtimes where owner_id=$1 and environment_id=$2 and agent_id<>$3 and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '4 minutes'",
+    "select count(*)::int as count from public.skysource_agent_runtimes where owner_id=$1 and environment_id=$2 and agent_id<>$3 and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'",
     [ownerId, access.environmentId, agentId],
   );
   if (Number(active[0]?.count || 0) >= 8) {
