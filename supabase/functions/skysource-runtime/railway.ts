@@ -263,7 +263,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
   try {
     const result = await railwayGraphQL(access.accessToken,
       "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
-      { input: { environmentId: access.environmentId, idleTimeoutMinutes: 5, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED" } });
+      { input: { environmentId: access.environmentId, idleTimeoutMinutes: 10, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED" } });
     const sandbox = result.sandboxCreate;
     if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
     const rows = await db().unsafe(
