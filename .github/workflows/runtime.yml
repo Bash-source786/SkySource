@@ -1,7 +1,7 @@
 name: SkySource Cloud Runtime
 on:
   push:
-    branches: [main, railway-sandbox-runtime]
+    branches: [main]
     paths:
       - "supabase/functions/skysource-runtime/**"
       - "supabase/migrations/**"
@@ -15,6 +15,9 @@ on:
       - "supabase/migrations/**"
       - "tests/runtime_security_test.ts"
       - ".github/workflows/runtime.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   runtime:
     runs-on: ubuntu-latest
