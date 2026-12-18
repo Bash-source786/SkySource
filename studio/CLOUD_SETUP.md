@@ -5,7 +5,7 @@ SkySource Studio uses the existing Supabase project for email/password authentic
 ## What this enables
 
 - Sign up and sign in from the Studio account button.
-- Each named agent has its own workspace, file set, instructions, model preference and conversation.
+- Each named agent has its own workspace, file set, instructions, persistent memory, model preference and conversation.
 - Agents, files, configuration and conversations sync to the signed-in account.
 - The same account can load those projects from another browser or device.
 - Anonymous projects remain in a separate local browser cache; accounts do not share local caches.
