@@ -77,7 +77,9 @@ create policy skysource_agent_runtimes_owner_read
   on public.skysource_agent_runtimes for select to authenticated
   using (owner_id = (select auth.uid()));
 
+alter table public.skysource_agents add column if not exists model_endpoint text;
 alter table public.skysource_tasks
+  add column if not exists model_endpoint text,
   add column if not exists runtime_id uuid,
   add column if not exists shell_session_name text,
   add column if not exists last_output_seq bigint not null default 0,
