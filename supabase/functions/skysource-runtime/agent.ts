@@ -782,7 +782,7 @@ export async function killTerminal(ownerId: string, terminalId: string) {
 
 async function maintainAgentCheckpoints() {
   const rows = await db().unsafe(
-    "select r.* from public.skysource_agent_runtimes r where r.checkpoint_pending=true and r.status='running' and r.sandbox_id is not null and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.updated_at asc limit 2",
+    "select r.* from public.skysource_agent_runtimes r where r.checkpoint_pending=true and r.status='running' and r.sandbox_id is not null and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and (r.last_heartbeat_at is null or r.last_heartbeat_at<now()-interval '45 seconds') and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.updated_at asc limit 2",
   );
   let saved = 0;
   let deferred = 0;
