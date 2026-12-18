@@ -518,6 +518,7 @@ export async function checkpointRuntime(ownerId: string, runtimeId: string, sand
   );
   if (!rows.length || !rows[0].sandbox_id) return { saved: false, reason: "runtime_missing" };
   const row = rows[0];
+  if (row.checkpointed_at && Date.now() - new Date(row.checkpointed_at).getTime() < 60000) return { saved: true, skipped: true, checkpointName: row.checkpoint_name };
   const access = await getRailwayAccess(ownerId);
   const name = "skysource-agent-" + String(row.agent_id).replaceAll("-", "").slice(0, 12);
   const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: String(row.environment_id) });
