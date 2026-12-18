@@ -33,3 +33,6 @@
   .terminal-output{font-size:11px}
   .cloud-compute-card{padding:10px}
 }
+
+.terminal-idle-note{font-size:9px;color:var(--muted);margin-left:auto}
+@media(max-width:680px){.terminal-idle-note{width:100%;margin-left:0}}
