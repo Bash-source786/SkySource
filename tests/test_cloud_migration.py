@@ -37,7 +37,7 @@ def test_client_writes_cannot_forge_worker_or_secret_records():
 
 
 def test_every_owner_policy_uses_verified_auth_uid():
-    policies = re.findall(r"create policy\\b.*?;", SQL, re.S)
+    policies = [part.split(";", 1)[0] for part in SQL.split("create policy ")[1:]]
     assert policies
     for policy in policies:
         if "_owner_" in policy or "_user_insert" in policy:
