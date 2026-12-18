@@ -146,7 +146,7 @@ export async function completeRailwayOAuth(url: URL): Promise<Response> {
   const stateRow = states[0];
   await db().unsafe("delete from public.skysource_oauth_states where id=$1", [stateRow.id]);
   try {
-    const config = oauthConfig();
+    const config = await oauthConfig();
     const tokens = await tokenRequest({
       grant_type: "authorization_code",
       code,
@@ -243,9 +243,9 @@ export async function listRailwayProjects(ownerId: string) {
     for (const project of (workspace.projects || [])) {
       let environments: Array<Record<string, unknown>> = [];
       try {
-        const query = "query { project(id: " + JSON.stringify(project.id) + ") { id name environments { id name } } }";
+        const query = "query { project(id: " + JSON.stringify(project.id) + ") { id name environments { edges { node { id name } } } } }";
         const details = await railwayGraphQL(accessToken, query);
-        environments = details.project?.environments || [];
+        environments = (details.project?.environments?.edges || []).map((edge: any) => edge.node);
       } catch {
         environments = [];
       }
@@ -287,8 +287,9 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       try {
         const sandbox = await Sandbox.connect(String(row.sandbox_id), { token: access.accessToken, environmentId: access.environmentId });
         await sandbox.refresh();
-        if (sandbox.status === "RUNNING" || sandbox.status === "SLEEPING" || sandbox.status === "CREATING") {
-          if (sandbox.status === "RUNNING" || sandbox.status === "SLEEPING") await sandbox.heartbeat();
+        if (sandbox.status === "RUNNING" || sandbox.sleeping || sandbox.status === "CREATING") {
+          if (sandbox.sleeping) { await sandbox.exec("pwd"); await sandbox.refresh(); }
+          if (sandbox.status === "RUNNING") await sandbox.heartbeat();
           await db().unsafe(
             "update public.skysource_agent_runtimes set status=$1,region=$2,last_heartbeat_at=now(),updated_at=now() where id=$3 and owner_id=$4",
             [(sandbox.status === "CREATING" ? "provisioning" : String(sandbox.status).toLowerCase()), sandbox.region || null, row.id, ownerId],
@@ -319,7 +320,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
   try {
     const result = await railwayGraphQL(access.accessToken,
       "mutation CreateSandbox($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status region image } }",
-      { input: { environmentId: access.environmentId, idleTimeoutMinutes: 10, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED" } });
+      { input: { environmentId: access.environmentId, destroyAfterIdleMinutes: 10, sleepAfterIdleMinutes: 5, resources: { cpu: 2, memoryGB: 2 }, networkIsolation: "ISOLATED", name: "skysource-" + agentId.replaceAll("-", "").slice(0, 10) } });
     const sandbox = result.sandboxCreate;
     if (!sandbox?.id) throw new Error("Railway did not return a sandbox ID.");
     const rows = await db().unsafe(
