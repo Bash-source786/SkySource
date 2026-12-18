@@ -86,6 +86,38 @@ window.supabase = {
 
 @unittest.skipUnless(os.environ.get("SKYSOURCE_BROWSER_TESTS") == "1", "requires the Studio browser-test workflow")
 class StudioBrowserSmokeTests(unittest.TestCase):
+    def test_webkit_mobile_layout(self):
+        errors = []
+        with sync_playwright() as playwright:
+            browser = playwright.webkit.launch()
+            context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+            page = context.new_page()
+            page.route(
+                "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1",
+                lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
+            )
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.add_init_script(
+                """window.prompt=(message, fallback)=>message.includes('Name')?'Safari agent':'A mobile coding assistant';"""
+            )
+            url = os.environ.get("SKYSOURCE_TEST_URL", "http://127.0.0.1:8000")
+            page.goto(url, wait_until="domcontentloaded")
+            page.wait_for_selector("#projectList .project-item")
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.locator('.tab[data-tab="terminal"]').click()
+            self.assertTrue(page.locator("#terminalPane").is_visible())
+            page.locator("#settingsTop").click()
+            self.assertTrue(page.locator("#railwayConnect").is_visible())
+            page.locator("#settingsClose").click()
+            page.locator("#mobileMenu").click()
+            self.assertTrue(page.locator("#sidebar").evaluate("(el)=>el.classList.contains('open')"))
+            page.locator("#newProject").click()
+            self.assertIn("Safari agent", page.locator("#projectList").inner_text())
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            context.close()
+            browser.close()
+        self.assertEqual(errors, [], "WebKit raised JavaScript errors: " + "; ".join(errors))
+
     def test_desktop_mobile_auth_and_cross_reload_sync(self):
         errors = []
         with sync_playwright() as playwright:
