@@ -1,5 +1,5 @@
 import { db, decryptJson, encryptJson, safeCwd, safeProjectPath } from "./db.ts";
-import { createOrGetRuntime, runtimeSandbox, shellExec, shellStart, shellPoll, shellInput, shellKill } from "./railway.ts";
+import { createOrGetRuntime, runtimeSandbox, shellExec, shellStart, shellPoll, shellInput, shellKill, checkpointRuntime } from "./railway.ts";
 
 const endpoints: Record<string, string> = {
   openrouter: "https://openrouter.ai/api/v1",
@@ -445,6 +445,12 @@ async function processTask(task: Record<string, any>) {
       if (!finalText) throw new Error("The model returned neither a response nor a tool call.");
       await saveMessage(task, "assistant", finalText);
       await syncWorkspaceToDb(ownerId, String(task.workspace_id), sandbox);
+      try {
+        const checkpoint = await checkpointRuntime(ownerId, String(runtime.id), sandbox);
+        await addEvent(task, checkpoint.saved ? "checkpoint_saved" : "checkpoint_warning", { message: checkpoint.saved ? "Full computer snapshot saved." : "Project files are synced; a full computer snapshot was not available." });
+      } catch (checkpointError) {
+        await addEvent(task, "checkpoint_warning", { message: checkpointError instanceof Error ? checkpointError.message.slice(0, 300) : "Full computer snapshot could not be saved." });
+      }
       await db().unsafe(
         "update public.skysource_tasks set status='completed',lease_until=null,completed_at=now(),last_progress_at=now(),agent_state=$1::jsonb,updated_at=now() where id=$2",
         [JSON.stringify({ hydrated: true, history }), task.id],
@@ -620,6 +626,7 @@ export async function pollTerminal(ownerId: string, terminalId: string) {
     try {
       const connected = await runtimeSandbox(ownerId, String(row.runtime_id));
       await syncWorkspaceToDb(ownerId, String(row.workspace_id), connected.sandbox);
+      if (exit) await checkpointRuntime(ownerId, String(row.runtime_id), connected.sandbox).catch(() => null);
     } catch {
       // A sandbox that has already expired cannot contain newer files than the last successful sync.
     }
@@ -641,6 +648,11 @@ export async function inputTerminal(ownerId: string, terminalId: string, input: 
 export async function killTerminal(ownerId: string, terminalId: string) {
   const row = await ownedTerminal(ownerId, terminalId);
   const result = await shellKill(ownerId, String(row.runtime_id), String(row.session_name), "TERM");
+  try {
+    const connected = await runtimeSandbox(ownerId, String(row.runtime_id));
+    await syncWorkspaceToDb(ownerId, String(row.workspace_id), connected.sandbox);
+    await checkpointRuntime(ownerId, String(row.runtime_id), connected.sandbox);
+  } catch {}
   await db().unsafe(
     "update public.skysource_terminal_sessions set status='killed',ended_at=now(),updated_at=now() where id=$1 and owner_id=$2",
     [terminalId, ownerId],
@@ -665,6 +677,9 @@ async function maintainTerminalSessions() {
       const exit = result.records.find((r: any) => r.type === "exit");
       const shouldSync = Boolean(exit) || !row.last_sync_at || Date.now() - new Date(row.last_sync_at).getTime() > 45000;
       if (shouldSync) await syncWorkspaceToDb(String(row.owner_id), String(row.workspace_id), connected.sandbox);
+      if (shouldSync && (!connected.row.checkpointed_at || Date.now() - new Date(connected.row.checkpointed_at).getTime() > 300000)) {
+        await checkpointRuntime(String(row.owner_id), String(row.runtime_id), connected.sandbox).catch(() => null);
+      }
       await db().unsafe(
         "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,last_sync_at=case when $4 then now() else last_sync_at end,ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$5",
         [result.nextSeq, exit ? "exited" : "running", exit ? Number(exit.exitCode) : null, shouldSync, row.id],
@@ -679,6 +694,7 @@ async function maintainTerminalSessions() {
       await shellKill(String(row.owner_id), String(row.runtime_id), String(row.session_name), "TERM");
       const connected = await runtimeSandbox(String(row.owner_id), String(row.runtime_id));
       await syncWorkspaceToDb(String(row.owner_id), String(row.workspace_id), connected.sandbox);
+      await checkpointRuntime(String(row.owner_id), String(row.runtime_id), connected.sandbox).catch(() => null);
     } catch {}
     await db().unsafe("update public.skysource_terminal_sessions set status='expired',ended_at=now(),updated_at=now() where id=$1", [row.id]);
   }
@@ -733,6 +749,10 @@ export async function browserActionForUser(ownerId: string, input: Record<string
     text: String(input.text || ""),
     key: String(input.key || "Enter"),
   });
+  if (!result.installing) {
+    const checkpoint = await checkpointRuntime(ownerId, String(runtime.runtimeId), connected.sandbox).catch(() => null);
+    return { status: "ready", runtimeId: runtime.runtimeId, ...result, checkpointSaved: Boolean(checkpoint && checkpoint.saved) };
+  }
   return { status: "ready", runtimeId: runtime.runtimeId, ...result };
 }
 
