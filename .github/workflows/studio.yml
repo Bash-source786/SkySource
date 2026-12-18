@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'studio/**'
+      - 'tests/test_studio_*.py'
       - 'render.yaml'
       - '.github/workflows/studio.yml'
 jobs:
