@@ -113,6 +113,8 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#saveSettings").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer')", timeout=10000)
             self.assertEqual(page.locator("#projectName").inner_text(), "Research Engineer")
+            page.locator("#modelSelect").select_option("deepseek/deepseek-chat")
+            page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Research Engineer' && row.model_name==='deepseek/deepseek-chat')", timeout=10000)
 
             page.locator("#newProject").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Mobile agent')", timeout=10000)
@@ -127,6 +129,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#settingsTop").click()
             self.assertEqual(page.locator("#agentInstructionsInput").input_value(),
                              "Plan carefully, write maintainable code and verify changes.")
+            self.assertEqual(page.locator("#modelSelect").input_value(), "deepseek/deepseek-chat")
             page.close()
 
             mobile = context.new_page()
