@@ -576,6 +576,10 @@ export async function checkpointRuntime(ownerId: string, runtimeId: string, sand
     await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null,checkpointed_at=null where id=$1 and owner_id=$2", [victim.id, ownerId]);
   }
   const sandbox = sandboxOverride || (await runtimeSandbox(ownerId, runtimeId)).sandbox;
+  if (sandbox.status === "SLEEPING") {
+    await sandbox.heartbeat();
+    await sandbox.refresh();
+  }
   if (sandbox.status === "RUNNING") {
     await sandbox.exec("pwd");
     await sandbox.checkpoint(name);
