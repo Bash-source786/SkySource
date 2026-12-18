@@ -147,6 +147,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
               localStorage.setItem('__mockTables', JSON.stringify(tables));
             }""")
             page.locator('.tab[data-tab="code"]').click()
+            page.locator("#fileList .file-item").filter(has_text="index.html").click()
             page.locator("#editor").fill("LOCAL VERSION")
             try:
                 page.wait_for_function("""() => {
