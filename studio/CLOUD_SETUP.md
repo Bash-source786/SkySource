@@ -14,7 +14,7 @@ SkySource Studio uses the existing Supabase project for email/password authentic
 ## One-time Supabase setup
 
 1. Apply `supabase/migrations/202612180001_skysource_multitenant.sql` and then `supabase/migrations/202612180002_skysource_restrict_client_grants.sql` to the linked Supabase project. Both have been applied to the connected project.
-2. In Supabase Dashboard → Authentication → URL Configuration, add `https://skysource-studio-live.onrender.com/**` to the Redirect URLs allow-list. The app requests the current SkySource origin as the email confirmation redirect. Do not change the project-wide Site URL because this Supabase project is also used by BasePay.
+2. Leave the project-wide Site URL and Redirect URLs unchanged because this Supabase project is also used by BasePay. SkySource uses the existing confirmation redirect; after confirming their email, users return to SkySource and sign in.
 3. Keep email confirmation enabled. Users must confirm their email before signing in when the project requires confirmation.
 4. Confirm that the `public` schema is exposed through the Data API. The migrations grant only the required authenticated-role table permissions, revoke anonymous access to SkySource tables, and keep RLS enabled.
 
