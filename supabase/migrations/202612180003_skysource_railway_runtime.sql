@@ -150,6 +150,25 @@ create index if not exists skysource_files_workspace_active_idx
   on public.skysource_files(workspace_id, path)
   where deleted_at is null;
 
+
+create index if not exists skysource_agents_owner_idx on public.skysource_agents(owner_id);
+create index if not exists skysource_agents_workspace_owner_idx on public.skysource_agents(workspace_id, owner_id);
+create index if not exists skysource_conversations_agent_workspace_owner_idx on public.skysource_conversations(agent_id, workspace_id, owner_id);
+create index if not exists skysource_conversations_owner_idx on public.skysource_conversations(owner_id);
+create index if not exists skysource_conversations_workspace_owner_idx on public.skysource_conversations(workspace_id, owner_id);
+create index if not exists skysource_files_workspace_owner_idx on public.skysource_files(workspace_id, owner_id);
+create index if not exists skysource_memories_agent_workspace_owner_idx on public.skysource_memories(agent_id, workspace_id, owner_id);
+create index if not exists skysource_memories_owner_idx on public.skysource_memories(owner_id);
+create index if not exists skysource_messages_conversation_workspace_owner_idx on public.skysource_messages(conversation_id, workspace_id, owner_id);
+create index if not exists skysource_messages_owner_idx on public.skysource_messages(owner_id);
+create index if not exists skysource_provider_credentials_owner_idx on public.skysource_provider_credentials(owner_id);
+create index if not exists skysource_task_events_owner_idx on public.skysource_task_events(owner_id);
+create index if not exists skysource_task_events_task_workspace_owner_idx on public.skysource_task_events(task_id, workspace_id, owner_id);
+create index if not exists skysource_task_events_workspace_owner_idx on public.skysource_task_events(workspace_id, owner_id);
+create index if not exists skysource_tasks_agent_workspace_owner_idx on public.skysource_tasks(agent_id, workspace_id, owner_id);
+create index if not exists skysource_tasks_conversation_workspace_owner_idx on public.skysource_tasks(conversation_id, workspace_id, owner_id);
+create index if not exists skysource_tasks_workspace_owner_idx on public.skysource_tasks(workspace_id, owner_id);
+
 create extension if not exists pgcrypto;
 
 create index if not exists skysource_terminal_sessions_worker_idx
