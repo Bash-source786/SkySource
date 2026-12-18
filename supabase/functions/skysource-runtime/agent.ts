@@ -403,7 +403,7 @@ async function processTask(task: Record<string, any>) {
   }
   const connected = await runtimeSandbox(ownerId, String(runtime.id));
   const sandbox = connected.sandbox;
-  if (sandbox.sleeping) {
+  if (sandbox.status === "RUNNING") {
     await sandbox.exec("pwd");
     await sandbox.refresh();
   }
@@ -569,7 +569,7 @@ export async function ensureAgentRuntime(ownerId: string, workspaceId: string, a
   const runtime = await createOrGetRuntime(ownerId, workspaceId, agentId);
   if ((runtime.status === "running" || runtime.status === "sleeping") && runtime.sandbox_id) {
     const connected = await runtimeSandbox(ownerId, String(runtime.id));
-    if (connected.sandbox.sleeping) {
+    if (connected.sandbox.status === "RUNNING") {
       await connected.sandbox.exec("pwd");
       await connected.sandbox.refresh();
     }
@@ -660,8 +660,7 @@ async function maintainTerminalSessions() {
   for (const row of active) {
     try {
       const connected = await runtimeSandbox(String(row.owner_id), String(row.runtime_id));
-      if (connected.sandbox.sleeping) { await connected.sandbox.exec("pwd"); await connected.sandbox.refresh(); }
-      if (connected.sandbox.status === "RUNNING") await connected.sandbox.heartbeat();
+      if (connected.sandbox.status === "RUNNING") { await connected.sandbox.exec("pwd"); await connected.sandbox.heartbeat(); }
       const result = await shellPoll(String(row.owner_id), String(row.runtime_id), String(row.session_name), Number(row.last_seq || 0));
       const exit = result.records.find((r: any) => r.type === "exit");
       const shouldSync = Boolean(exit) || !row.last_sync_at || Date.now() - new Date(row.last_sync_at).getTime() > 45000;
@@ -721,7 +720,7 @@ export async function browserActionForUser(ownerId: string, input: Record<string
   const runtime = await ensureAgentRuntime(ownerId, workspaceId, agentId);
   if (runtime.status !== "running") return { status: runtime.status, runtimeId: runtime.runtimeId, message: "The cloud computer is starting. Try again shortly." };
   const connected = await runtimeSandbox(ownerId, String(runtime.runtimeId));
-  if (connected.sandbox.sleeping) {
+  if (connected.sandbox.status === "RUNNING") {
     await connected.sandbox.exec("pwd");
     await connected.sandbox.refresh();
   }
