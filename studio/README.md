@@ -17,7 +17,7 @@ A responsive, multi-agent coding workspace for desktop, tablet and mobile browse
 
 Each agent gets its own Railway sandbox in the project and environment selected by its owner. The sandbox uses isolated networking, 2 vCPU and 2 GB memory. On Railway Free/Trial, Railway destroys an idle sandbox after five minutes; SkySource restores a new one from its latest checkpoint and Supabase file sync. SkySource checkpoints the full filesystem and browser profile after agent work and terminal/browser activity. A restored sandbox keeps files, installed packages and browser profile, but does not resume an old running process or terminal session.
 
-The free Railway Trial allows a limited number of named checkpoints per environment. SkySource manages up to eight checkpoints per connected Railway account and environment and only evicts that account's oldest inactive checkpoint. Project text files are separately synced to Supabase, so losing a full checkpoint does not remove the project source. Railway quotas, free credits and feature availability are controlled by Railway, not SkySource.
+Railway Free and Trial plans have a finite 1,000-checkpoint allowance per environment. SkySource manages up to eight checkpoints per connected Railway account and environment and only evicts that account's oldest inactive checkpoint. Project text files are separately synced to Supabase, so losing a full checkpoint does not remove the project source. Railway quotas, free credits and feature availability are controlled by Railway, not SkySource.
 
 ### Required account setup
 
