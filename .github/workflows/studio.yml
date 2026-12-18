@@ -24,6 +24,7 @@ jobs:
         run: |
           node --check studio/app.js
           node --check studio/cloud-auth.js
+          node --check studio/runtime.js
       - name: Test Studio document structure
         run: python tests/test_studio_markup.py -v
       - name: Install browser smoke-test dependencies
@@ -46,7 +47,7 @@ jobs:
           from pathlib import Path
           html = Path('studio/index.html').read_text()
           js = Path('studio/app.js').read_text()
-          required = ['projectList', 'chatForm', 'preview', 'codePane', 'settingsModal', 'apiKey', 'accountOpen', 'accountModal', 'authEmail', 'authPassword', 'authSubmit', 'agentNameInput', 'agentInstructionsInput', 'agentMemoryInput']
+          required = ['projectList', 'chatForm', 'preview', 'codePane', 'settingsModal', 'apiKey', 'accountOpen', 'accountModal', 'authEmail', 'authPassword', 'authSubmit', 'agentNameInput', 'agentInstructionsInput', 'agentMemoryInput', 'terminalPane', 'terminalOutput', 'browserPane', 'browserImage', 'railwayConnect', 'railwayProjectSelect', 'railwayEnvironmentSelect', 'cloudKeySave', 'removeCloudKey', 'terminalStart', 'terminalStop', 'cancelCloudTask', 'browserGo', 'browserApply', 'browserScreenshot']
           for item in required:
               assert f'id="{item}"' in html, f'missing HTML element: {item}'
           for item in ['list_files', 'read_file', 'write_file', 'delete_file', 'finish']:
