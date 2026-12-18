@@ -320,28 +320,32 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       // Old project access may have been revoked; its sandbox expires on its own idle timeout.
     }
   }
-  const active = await db().unsafe(
-    "select count(*)::int as count from public.skysource_agent_runtimes where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4) and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'",
-    [access.projectId, access.environmentId, ownerId, agentId],
-  );
-  if (Number(active[0]?.count || 0) >= 8) {
-    throw new Error("This Railway environment already has eight active SkySource computers. Finish or close one agent before starting another.");
-  }
   const reservation = await db().begin(async (tx) => {
+    await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", ["skysource-env:" + access.projectId + ":" + access.environmentId]);
     await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", [ownerId + ":" + agentId]);
     const current = await tx.unsafe(
       "select * from public.skysource_agent_runtimes where owner_id=$1 and agent_id=$2 for update",
       [ownerId, agentId],
     );
     if (current.length && current[0].status === "provisioning" && Date.now() - new Date(current[0].updated_at).getTime() < 240000) {
-      return { row: current[0], create: false };
+      return { row: current[0], create: false, capacity: false };
+    }
+    const active = await tx.unsafe(
+      "select count(*)::int as count from public.skysource_agent_runtimes where project_id=$1 and environment_id=$2 and not (owner_id=$3 and agent_id=$4) and status in ('provisioning','running') and sandbox_id is not null and last_heartbeat_at>now()-interval '6 minutes'",
+      [access.projectId, access.environmentId, ownerId, agentId],
+    );
+    if (Number(active[0]?.count || 0) >= 8) {
+      return { row: null, create: false, capacity: true };
     }
     const rows = await tx.unsafe(
       "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,checkpoint_name=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpoint_name end,checkpointed_at=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpointed_at end,status='provisioning',updated_at=now() returning *",
       [ownerId, workspaceId, agentId, access.projectId, access.environmentId],
     );
-    return { row: rows[0], create: true };
+    return { row: rows[0], create: true, capacity: false };
   });
+  if (reservation.capacity) {
+    return { status: "capacity", sandbox_id: null, message: "This Railway environment has reached SkySource's eight-computer fair-use limit. The task will wait until a computer is free." };
+  }
   if (!reservation.create) return { ...reservation.row, status: "provisioning" };
   try {
     let template: { name: string } | undefined;
