@@ -206,29 +206,36 @@ async function syncWorkspaceToDb(ownerId: string, workspaceId: string, sandbox: 
 
 async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, task: Record<string, unknown>, state: Record<string, unknown>, args: Record<string, unknown>) {
   const marker = "/workspace/.skysource-playwright-ready";
-  const ready = await sandbox.files.exists(marker).catch(() => false);
+  const installMarker = "/workspace/.skysource-playwright-installing";
+  let ready = await sandbox.files.exists(marker).catch(() => false);
   if (!ready) {
-    const active = String(state.browserInstallSession || "");
+    let active = "";
+    let fromSeq = 0;
+    try {
+      const saved = JSON.parse(await sandbox.files.read(installMarker));
+      active = String(saved.sessionName || "");
+      fromSeq = Number(saved.fromSeq || 0);
+    } catch {}
     if (active) {
-      const poll = await shellPoll(ownerId, runtimeId, active, Number(state.browserInstallSeq || 0)).catch(() => null);
+      const poll = await shellPoll(ownerId, runtimeId, active, fromSeq).catch(() => null);
       if (poll) {
-        state.browserInstallSeq = poll.nextSeq;
         const exit = poll.records.find((r: any) => r.type === "exit");
-        if (exit && exit.exitCode === 0) {
+        if (exit && Number(exit.exitCode) === 0) {
           await sandbox.files.write(marker, "ready");
-          state.browserInstallSession = "";
+          await sandbox.files.remove(installMarker).catch(() => {});
+          ready = true;
         } else if (!exit) {
+          await sandbox.files.write(installMarker, JSON.stringify({ sessionName: active, fromSeq: poll.nextSeq }));
           return { installing: true, sessionName: active, message: "Installing Playwright and Chromium in the isolated computer. Retry the browser action shortly." };
         } else {
-          state.browserInstallSession = "";
+          await sandbox.files.remove(installMarker).catch(() => {});
           throw new Error("Browser setup failed. Terminal output: " + JSON.stringify(poll.records).slice(0, 1200));
         }
       }
     }
-    if (!await sandbox.files.exists(marker).catch(() => false)) {
+    if (!ready && !active) {
       const setup = await shellStart(ownerId, runtimeId, "python3 -m pip install --quiet playwright && python3 -m playwright install --with-deps chromium", "/workspace", false);
-      state.browserInstallSession = setup.sessionName;
-      state.browserInstallSeq = 0;
+      await sandbox.files.write(installMarker, JSON.stringify({ sessionName: setup.sessionName, fromSeq: 0 }));
       return { installing: true, sessionName: setup.sessionName, message: "Installing Playwright and Chromium in the isolated computer. Retry the browser action shortly." };
     }
   }
@@ -266,7 +273,7 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
   const output = String(result.stdout || "").trim().split("\\n").pop() || "{}";
   const parsed = JSON.parse(output);
   if (parsed.screenshot) {
-    await addEvent(task, "browser_screenshot", { dataUrl: "data:image/jpeg;base64," + parsed.screenshot, url: parsed.url, title: parsed.title });
+    if (task && task.id) await addEvent(task, "browser_screenshot", { dataUrl: "data:image/jpeg;base64," + parsed.screenshot, url: parsed.url, title: parsed.title });
     delete parsed.screenshot;
     parsed.screenshotCaptured = true;
   }
@@ -654,4 +661,28 @@ export async function runWorkerBatch() {
     }
   }
   return { processed: outcomes.length, outcomes };
+}
+
+
+export async function browserActionForUser(ownerId: string, input: Record<string, unknown>) {
+  const workspaceId = String(input.workspaceId || "");
+  const agentId = String(input.agentId || "");
+  const action = String(input.action || "snapshot");
+  const runtime = await ensureAgentRuntime(ownerId, workspaceId, agentId);
+  if (runtime.status !== "running") return { status: runtime.status, runtimeId: runtime.runtimeId, message: "The cloud computer is starting. Try again shortly." };
+  const connected = await runtimeSandbox(ownerId, String(runtime.runtimeId));
+  if (connected.sandbox.status === "SLEEPING") {
+    await shellExec(ownerId, String(runtime.runtimeId), "pwd", "/workspace", 10).catch(() => null);
+    await connected.sandbox.refresh();
+  }
+  if (connected.sandbox.status !== "RUNNING") return { status: String(connected.sandbox.status).toLowerCase(), runtimeId: runtime.runtimeId, message: "The cloud computer is waking up. Try again shortly." };
+  const syntheticTask = { id: null, owner_id: ownerId, workspace_id: workspaceId };
+  const result = await browserCommand(ownerId, String(runtime.runtimeId), connected.sandbox, syntheticTask, {}, {
+    action,
+    url: String(input.url || ""),
+    selector: String(input.selector || ""),
+    text: String(input.text || ""),
+    key: String(input.key || "Enter"),
+  });
+  return { status: "ready", runtimeId: runtime.runtimeId, ...result };
 }
