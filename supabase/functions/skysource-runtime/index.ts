@@ -115,6 +115,12 @@ Deno.serve(async (req: Request) => {
       return await completeRailwayOAuth(url);
     }
 
+    if (req.method === "POST" && route === "worker/oauth-check") {
+      if (!await workerAuthorized(req)) return json({ error: "Unauthorized worker request." }, 401);
+      const result = await ensureRailwayOAuthClient();
+      return json({ ok: true, registered: true, ...result });
+    }
+
     if (req.method === "POST" && route === "worker") {
       if (!await workerAuthorized(req)) return json({ error: "Unauthorized worker request." }, 401);
       const result = await runWorkerBatch();
