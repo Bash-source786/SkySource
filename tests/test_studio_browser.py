@@ -144,6 +144,9 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 lambda route: route.fulfill(status=200, content_type="application/javascript", body=SUPABASE_STUB),
             )
             mobile.on("pageerror", lambda error: errors.append(str(error)))
+            mobile.add_init_script(
+                """window.prompt=(message, fallback)=>message.includes('Name')?'Phone agent':'A mobile coding assistant';"""
+            )
             mobile.goto(url, wait_until="domcontentloaded")
             mobile.wait_for_selector("#projectList .project-item")
             mobile.wait_for_function("window.SkySourceStudio !== undefined")
@@ -154,6 +157,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             )
             mobile.locator("#accountOpen").click()
             self.assertTrue(mobile.locator("#accountModal").is_visible())
+            mobile.locator("#accountClose").click()
+            mobile.locator("#mobileMenu").click()
+            self.assertTrue(mobile.locator("#sidebar").evaluate("(el)=>el.classList.contains('open')"))
+            mobile.locator("#newProject").click()
+            mobile.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Phone agent')", timeout=10000)
             mobile.close()
             context.close()
             browser.close()
