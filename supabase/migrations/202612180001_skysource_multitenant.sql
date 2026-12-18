@@ -73,6 +73,7 @@ create table if not exists public.skysource_tasks (
   error text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  unique (id, workspace_id, owner_id),
   foreign key (workspace_id, owner_id)
     references public.skysource_workspaces(id, owner_id) on delete cascade,
   foreign key (agent_id, workspace_id, owner_id)
@@ -89,7 +90,8 @@ create table if not exists public.skysource_task_events (
   event_type text not null check (char_length(event_type) between 1 and 80),
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
-  foreign key (task_id) references public.skysource_tasks(id) on delete cascade,
+  foreign key (task_id, workspace_id, owner_id)
+    references public.skysource_tasks(id, workspace_id, owner_id) on delete cascade,
   foreign key (workspace_id, owner_id)
     references public.skysource_workspaces(id, owner_id) on delete cascade
 );
@@ -162,7 +164,8 @@ alter table public.skysource_usage_ledger enable row level security;
 alter table public.skysource_provider_credentials enable row level security;
 
 -- Owner-scoped policies. Cross-tenant references are additionally prevented
--- by composite foreign keys that include owner_id.
+-- by composite foreign keys that include owner_id. The client cannot forge
+-- worker events, task status, usage records or credential ciphertext.
 do $$
 declare t text;
 begin
@@ -178,23 +181,47 @@ begin
     'skysource_provider_credentials'
   ] loop
     execute format('drop policy if exists %I on public.%I', t || '_owner_all', t);
-    execute format(
-      'create policy %I on public.%I for all to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()))',
-      t || '_owner_all', t
-    );
   end loop;
 end $$;
+
+create policy skysource_workspaces_owner_all on public.skysource_workspaces
+  for all to authenticated using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
+create policy skysource_agents_owner_all on public.skysource_agents
+  for all to authenticated using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
+create policy skysource_conversations_owner_all on public.skysource_conversations
+  for all to authenticated using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
+create policy skysource_messages_owner_read on public.skysource_messages
+  for select to authenticated using (owner_id = (select auth.uid()));
+create policy skysource_messages_user_insert on public.skysource_messages
+  for insert to authenticated with check (
+    owner_id = (select auth.uid()) and role = 'user'
+  );
+create policy skysource_tasks_owner_read on public.skysource_tasks
+  for select to authenticated using (owner_id = (select auth.uid()));
+create policy skysource_task_events_owner_read on public.skysource_task_events
+  for select to authenticated using (owner_id = (select auth.uid()));
+create policy skysource_memories_owner_all on public.skysource_memories
+  for all to authenticated using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
+create policy skysource_usage_owner_read on public.skysource_usage_ledger
+  for select to authenticated using (owner_id = (select auth.uid()));
+-- Provider credentials are accessed only through the authenticated API after
+-- server-side authorization and encryption/decryption. No direct client policy.
 
 grant select, insert, update, delete on
   public.skysource_workspaces,
   public.skysource_agents,
   public.skysource_conversations,
+  public.skysource_memories
+to authenticated;
+grant select on
   public.skysource_messages,
   public.skysource_tasks,
   public.skysource_task_events,
-  public.skysource_memories,
-  public.skysource_usage_ledger,
-  public.skysource_provider_credentials
+  public.skysource_usage_ledger
 to authenticated;
 
 grant usage, select on all sequences in schema public to authenticated;
