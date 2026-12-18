@@ -218,6 +218,7 @@ async function browserCommand(ownerId: string, runtimeId: string, sandbox: any, 
     } catch {}
     if (active) {
       const poll = await shellPoll(ownerId, runtimeId, active, fromSeq).catch(() => null);
+      if (!poll) return { installing: true, sessionName: active, message: "Browser setup is still running or the computer is waking. Retry shortly." };
       if (poll) {
         const exit = poll.records.find((r: any) => r.type === "exit");
         if (exit && Number(exit.exitCode) === 0) {
