@@ -98,6 +98,14 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.wait_for_selector("#projectList .project-item")
             page.wait_for_function("window.SkySourceStudio !== undefined && window.__cloudClientCreated === true")
 
+            page.locator('.tab[data-tab="terminal"]').click()
+            self.assertTrue(page.locator("#terminalPane").is_visible())
+            self.assertFalse(page.locator("#browserPane").is_visible())
+            page.locator('.tab[data-tab="browser"]').click()
+            self.assertTrue(page.locator("#browserPane").is_visible())
+            self.assertIn("Connect a Railway computer", page.locator("#browserStatus").inner_text())
+            page.locator('.tab[data-tab="preview"]').click()
+
             page.locator("#accountOpen").click()
             self.assertTrue(page.locator("#accountModal").is_visible())
             page.locator("#authMode").click()
@@ -155,6 +163,12 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 390,
                 "Horizontal overflow at 390px",
             )
+            mobile.locator('.tab[data-tab="terminal"]').click()
+            self.assertTrue(mobile.locator("#terminalPane").is_visible())
+            self.assertLessEqual(mobile.evaluate("document.documentElement.scrollWidth"), 390)
+            mobile.locator("#settingsTop").click()
+            self.assertTrue(mobile.locator("#railwayConnect").is_visible())
+            mobile.locator("#settingsClose").click()
             mobile.locator("#accountOpen").click()
             self.assertTrue(mobile.locator("#accountModal").is_visible())
             mobile.locator("#accountClose").click()
