@@ -1,23 +1,27 @@
 # SkySource
 
-**A free, open-source AI computer that runs on one machine.** SkySource's web app, agent runtime, terminal, persistent browser, files and memory run together on the same host. Control it from the host itself or connect remotely through a private network tunnel.
+**An open-source coding-agent workspace with a hosted browser studio and a full local runtime.**
 
-SkySource is designed to require **no paid API, subscription, hosted database or paid hosting service**. Its default configuration runs local open-source inference through Ollama. The optional hosted-model providers are entirely optional and may have their own pricing or usage limits.
+SkySource currently has two distinct ways to use it. They share the project, but they do not have the same execution capabilities.
 
-## What it does
+## Hosted SkySource Studio
 
-- **Single-host runtime:** the web app and agent execute on the same machine.
-- **Local AI by default:** Ollama downloads and runs Qwen 3 locally. No API key or model-provider account is needed.
-- **Persistent workspaces:** project files, conversations, tasks and activity history stored in SQLite.
-- **Persistent browser:** Playwright Chromium with on-disk browser profiles for each workspace.
-- **Specialist agents:** create named agents with their own role instructions.
-- **Long-term memory:** agents can save and search durable notes.
-- **Terminal and filesystem:** run developer commands, read/write files and inspect project folders.
-- **Web control panel:** chat, select agents, inspect live activity, view browser screenshots, browse files and use a terminal.
-- **iPhone-ready PWA:** install the web app to your home screen when served over HTTPS.
-- **Approvals:** shell commands require approval by default.
+Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop, tablet or mobile browser.
 
-## Quick start (Docker - recommended)
+- Create multiple named agents with separate projects and conversations.
+- Configure each agent's role instructions, persistent memory and model preference.
+- Sign in with email/password to sync agent settings, memory, files and conversations across devices.
+- Choose an AI provider/model and use your own provider key. Keys stay in the current browser session and are not uploaded or synced.
+- Edit project files, export projects and preview HTML/CSS/JavaScript in an isolated iframe.
+- Public self-service registration; usage is subject to Supabase, hosting and model-provider limits.
+
+**Important boundary:** Hosted Studio is a cloud-synced browser coding workspace, not a remote computer. The agent loop and preview run in the browser. It does not currently provide a hosted Linux terminal, Node/npm processes, isolated per-agent cloud computers, remote browser automation or durable background agents. AI coding requires a provider API key; free model availability and quotas depend on the provider. See [Studio setup and limitations](./studio/README.md) and [cloud account setup](./studio/CLOUD_SETUP.md).
+
+## Self-hosted full runtime
+
+The Docker runtime below runs SkySource, a terminal, Playwright browser, persistent files and local Ollama inference together on one machine. It is a single-owner installation, not a public multi-tenant service. It is the option for users who need a real terminal and browser controlled by the agent without relying on hosted model inference.
+
+## Quick start (Docker - recommended for the full local runtime)
 
 Requirements: Docker Desktop or Docker Engine with Docker Compose, plus enough free disk space and RAM for the local model. The first start downloads the Ollama image and model and can take a while.
 
