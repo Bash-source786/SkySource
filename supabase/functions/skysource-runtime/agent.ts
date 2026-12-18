@@ -625,7 +625,7 @@ export async function pollTerminal(ownerId: string, terminalId: string) {
     }
   }
   await db().unsafe(
-    "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,last_sync_at=case when $4 then now() else last_sync_at end,ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$5 and owner_id=$6",
+    "update public.skysource_terminal_sessions set last_seq=$1,status=$2,exit_code=$3,last_sync_at=case when $4 then now() else last_sync_at end,last_input_at=now(),ended_at=case when $2='exited' then now() else ended_at end,updated_at=now() where id=$5 and owner_id=$6",
     [result.nextSeq, exit ? "exited" : "running", exit ? Number(exit.exitCode) : null, shouldSync, terminalId, ownerId],
   );
   return { ...result, status: exit ? "exited" : "running" };
