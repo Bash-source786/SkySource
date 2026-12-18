@@ -503,3 +503,40 @@ export async function disconnectRailway(ownerId: string) {
   await db().unsafe("delete from public.skysource_provider_credentials where owner_id=$1 and provider='railway' and label='oauth'", [ownerId]);
   return { disconnected: true };
 }
+
+
+export async function checkpointRuntime(ownerId: string, runtimeId: string, sandboxOverride?: any) {
+  const rows = await db().unsafe(
+    "select * from public.skysource_agent_runtimes where id=$1 and owner_id=$2 limit 1",
+    [runtimeId, ownerId],
+  );
+  if (!rows.length || !rows[0].sandbox_id) return { saved: false, reason: "runtime_missing" };
+  const row = rows[0];
+  const access = await getRailwayAccess(ownerId);
+  const name = "skysource-agent-" + String(row.agent_id).replaceAll("-", "").slice(0, 12);
+  const checkpoints = await Sandbox.checkpoints({ token: access.accessToken, environmentId: String(row.environment_id) });
+  const alreadyExists = checkpoints.some((item) => item.key === name);
+  const owned = checkpoints.filter((item) => item.key.startsWith("skysource-agent-"));
+  if (!alreadyExists && owned.length >= 8) {
+    const candidates = await db().unsafe(
+      "select r.id,r.owner_id,r.agent_id,r.checkpoint_name from public.skysource_agent_runtimes r where r.project_id=$1 and r.environment_id=$2 and r.checkpoint_name is not null and r.checkpoint_name<>$3 and not exists (select 1 from public.skysource_tasks t where t.owner_id=r.owner_id and t.agent_id=r.agent_id and t.status in ('queued','running')) and not exists (select 1 from public.skysource_terminal_sessions s where s.owner_id=r.owner_id and s.agent_id=r.agent_id and s.status='running' and s.last_input_at>now()-interval '15 minutes') order by r.updated_at asc limit 1",
+      [row.project_id, row.environment_id, name],
+    );
+    const victim = candidates.find((candidate: any) => owned.some((item) => item.key === candidate.checkpoint_name));
+    if (!victim) return { saved: false, reason: "checkpoint_limit" };
+    const checkpoint = owned.find((item) => item.key === victim.checkpoint_name);
+    if (checkpoint) await Sandbox.deleteCheckpoint(checkpoint.id, { token: access.accessToken, environmentId: String(row.environment_id) });
+    await db().unsafe("update public.skysource_agent_runtimes set checkpoint_name=null where id=$1 and owner_id=$2", [victim.id, victim.owner_id]);
+  }
+  const sandbox = sandboxOverride || (await runtimeSandbox(ownerId, runtimeId)).sandbox;
+  if (sandbox.status === "RUNNING") {
+    await sandbox.exec("pwd");
+    await sandbox.checkpoint(name);
+    await db().unsafe(
+      "update public.skysource_agent_runtimes set checkpoint_name=$1,last_heartbeat_at=now(),updated_at=now() where id=$2 and owner_id=$3",
+      [name, runtimeId, ownerId],
+    );
+    return { saved: true, checkpointName: name };
+  }
+  return { saved: false, reason: "sandbox_not_running" };
+}
