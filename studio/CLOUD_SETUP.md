@@ -21,8 +21,11 @@ The existing multi-tenant and client-grant migrations are already applied to the
 The Railway runtime migration is:
 
 3. supabase/migrations/202612180003_skysource_railway_runtime.sql
+4. supabase/migrations/202612180004_skysource_runtime_fk_indexes.sql
+5. supabase/migrations/202612180005_skysource_runtime_owner_index.sql
+6. supabase/migrations/202612180006_skysource_runtime_identity_sequences.sql
 
-It adds only SkySource-specific columns, indexes and tables; enables pg_cron and pg_net; generates the server encryption and worker secrets in Vault; and schedules the worker once per minute. It does not alter BasePay tables, profiles or shared authentication settings.
+They add only SkySource-specific columns, indexes and tables; enable pg_cron and pg_net; generate the server encryption and worker secrets in Vault; schedule the worker once per minute; index all runtime foreign keys; and give task events and usage records generated IDs. They do not alter BasePay tables, profiles or shared authentication settings.
 
 The Edge Function source is in supabase/functions/skysource-runtime/. Deploy it with JWT verification disabled because it performs its own Supabase Auth user validation and uses a separate Vault-backed secret for the scheduled worker. The browser receives only the Supabase publishable key. SUPABASE_DB_URL, SUPABASE_URL and the publishable-key environment values are supplied by the Supabase Edge Runtime.
 
@@ -48,7 +51,7 @@ Each agent receives a separate sandbox. Sandboxes use isolated networking and ar
 
 SkySource requests 2 vCPU and 2 GB memory per sandbox. On Railway Free/Trial workspaces, Railway automatically destroys an idle sandbox after five minutes. SkySource saves project files in Supabase and checkpoints the full filesystem and browser profile; the next action provisions a fresh sandbox from the latest checkpoint. A running command remains attached to its session while the sandbox is active, but an old process or terminal session is not resumed after the sandbox is destroyed. Project text files are separately synchronized to Supabase.
 
-The Railway free Trial has a finite named-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per connected Railway account and environment, and only evicts that account's oldest inactive checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
+Railway Free and Trial plans have a finite 1,000-checkpoint allowance per environment. SkySource keeps up to eight agent checkpoints per connected Railway account and environment, and only evicts that account's oldest inactive checkpoint when required. There is no arbitrary SkySource registration cap, but compute, checkpoint, concurrency and model-provider limits still apply.
 
 SkySource does not control Railway billing and cannot set a provider-side spending cap through the available integration. For a strict £0 limit, use a Railway free workspace with no payment method or paid overage enabled. SkySource never silently upgrades a plan or falls back to paid compute. AI inference is billed or rate-limited according to the selected model provider; add a provider key in Settings and review that provider's terms.
 
