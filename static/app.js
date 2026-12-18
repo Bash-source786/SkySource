@@ -1,4 +1,5 @@
-let project="default",activeAgent=null,ws=null;\nconst $=id=>document.getElementById(id);
+let project="default",activeAgent=null,ws=null;
+const $=id=>document.getElementById(id);
 const providerModels={
  "https://openrouter.ai/api/v1":[["openai/gpt-4.1","GPT-4.1"],["openai/gpt-4.1-mini","GPT-4.1 mini"],["anthropic/claude-sonnet-4","Claude Sonnet 4"],["anthropic/claude-3.7-sonnet","Claude 3.7 Sonnet"],["google/gemini-2.5-pro","Gemini 2.5 Pro"],["google/gemini-2.5-flash","Gemini 2.5 Flash"],["deepseek/deepseek-chat-v3-0324","DeepSeek V3"],["deepseek/deepseek-r1","DeepSeek R1"],["meta-llama/llama-4-maverick","Llama 4 Maverick"]],
  "https://api.openai.com/v1":[["gpt-4.1","GPT-4.1"],["gpt-4.1-mini","GPT-4.1 mini"],["o4-mini","o4-mini"]],
@@ -32,7 +33,9 @@ $("agentSelect").onchange=()=>activeAgent=$("agentSelect").value;
 $("newAgent").onclick=async()=>{let name=prompt("Name this agent");if(!name)return;let instructions=prompt("What should this agent specialise in?");if(!instructions)return;try{let a=await api("/api/agents",{method:"POST",body:JSON.stringify({project_id:project,name,instructions})});await loadAgents();$("agentSelect").value=a.id;activeAgent=a.id;activity("Agent created",name)}catch(e){alert(e.message)}};
 $("newProject").onclick=async()=>{let name=prompt("Workspace name");if(!name)return;let p=await api("/api/projects",{method:"POST",body:JSON.stringify({name})});await selectProject(p.id,p.name)};
 $("settingsBtn").onclick=async()=>{let s=await api("/api/settings");$("baseUrl").value=s.base_url;$("model").value=s.model;$("providerPreset").value=[...$("providerPreset").options].some(o=>o.value===s.base_url)?s.base_url:"custom";setModels(s.base_url,s.model);$("autoApprove").checked=s.auto_approve;$("apiKey").placeholder=s.has_key?"Saved key (leave blank to keep)":"Enter API key";$("settings").classList.remove("hidden")};
-$("providerPreset").onchange=()=>{if($("providerPreset").value!=="custom"){$("baseUrl").value=$("providerPreset").value;setModels($("baseUrl").value)}};\n$("modelSelect").onchange=()=>localStorage.setItem("skysource_model",$("modelSelect").value);\n$("closeSettings").onclick=()=>$("settings").classList.add("hidden");
+$("providerPreset").onchange=()=>{if($("providerPreset").value!=="custom"){$("baseUrl").value=$("providerPreset").value;setModels($("baseUrl").value)}};
+$("modelSelect").onchange=()=>localStorage.setItem("skysource_model",$("modelSelect").value);
+$("closeSettings").onclick=()=>$("settings").classList.add("hidden");
 $("saveSettings").onclick=async()=>{let d={base_url:$("baseUrl").value,model:$("model").value,auto_approve:$("autoApprove").checked};if($("apiKey").value)d.api_key=$("apiKey").value;await api("/api/settings",{method:"PUT",body:JSON.stringify(d)});$("settings").classList.add("hidden");$("apiKey").value="";activity("Settings saved","Provider configuration updated")};
 $("themeBtn").onclick=()=>document.body.classList.toggle("light");
 loadProjects().then(()=>selectProject("default","My workspace")).catch(e=>activity("Startup error",e.message));
