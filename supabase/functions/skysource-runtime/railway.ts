@@ -381,7 +381,7 @@ export async function shellExec(ownerId: string, runtimeId: string, command: str
   const response = await fetch(session.baseUrl + "/http/exec", {
     method: "POST",
     headers: { authorization: "Bearer " + session.token, "content-type": "application/json" },
-    body: JSON.stringify({ command, cwd, wait: true, timeoutSec: Math.min(60, Math.max(1, timeoutSec)), maxOutputBytes: 65536 }),
+    body: JSON.stringify({ command, cwd, wait: true, timeoutSec: Math.min(60, Math.max(1, timeoutSec)), maxOutputBytes: 262144 }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 202) throw new Error(String(data.message || data.error || "Command failed to start (" + response.status + ")."));
