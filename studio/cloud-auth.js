@@ -29,7 +29,7 @@
       const [agentsR,convR,filesR] = await Promise.all([
         client.from("skysource_agents").select("id,name,instructions,model_provider,model_name,model_endpoint").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
         client.from("skysource_conversations").select("id,title").eq("workspace_id",w.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(1),
-        client.from("skysource_files").select("path,content").eq("workspace_id",w.id).eq("owner_id",owner)
+        client.from("skysource_files").select("path,content,updated_at,deleted_at").eq("workspace_id",w.id).eq("owner_id",owner)
       ]);
       if (agentsR.error) throw agentsR.error;
       if (convR.error) throw convR.error;
@@ -41,13 +41,22 @@
         if(memoryR.error)throw memoryR.error;
         memory = memoryR.data && memoryR.data[0] || null;
       }
+      const files = {}, fileMeta = {}, deletedFiles = {};
+      for (const file of filesR.data || []) {
+        const updatedAt = Date.parse(file.updated_at || "") || Date.now();
+        if (file.deleted_at) deletedFiles[file.path] = { deletedAt: Date.parse(file.deleted_at) || updatedAt, content: null };
+        else {
+          files[file.path] = file.content;
+          fileMeta[file.path] = { updatedAt, lastSyncedAt: updatedAt };
+        }
+      }
       let messages = [];
       if (conv) {
         const m = await client.from("skysource_messages").select("id,role,content,created_at").eq("conversation_id",conv.id).eq("owner_id",owner).order("created_at",{ascending:true}).limit(500);
         if (m.error) throw m.error;
         messages = m.data || [];
       }
-      result.push({id:w.id,name:w.name,files:Object.fromEntries((filesR.data||[]).map(f=>[f.path,f.content])),messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,modelEndpoint:agent&&agent.model_endpoint,memoryId:memory&&memory.id,agentMemory:memory&&memory.content,conversationId:conv&&conv.id});
+      result.push({id:w.id,name:w.name,files,fileMeta,deletedFiles,messages,created:Date.parse(w.created_at)||Date.now(),agentId:agent&&agent.id,agentName:agent&&agent.name,agentInstructions:agent&&agent.instructions,modelProvider:agent&&agent.model_provider,modelName:agent&&agent.model_name,modelEndpoint:agent&&agent.model_endpoint,memoryId:memory&&memory.id,agentMemory:memory&&memory.content,conversationId:conv&&conv.id});
     }
     return result;
   }
