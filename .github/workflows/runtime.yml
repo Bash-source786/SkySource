@@ -43,3 +43,6 @@ jobs:
           echo "$response" | grep -q '"taskStateReady":true'
           echo "$response" | grep -q '"generatedIdsReady":true'
           echo "$response" | grep -q '"serverOnlyReady":true'
+          echo "$response" | grep -q '"authSignupEnabled":true'
+          echo "$response" | grep -q '"emailProviderEnabled":true'
+          echo "Email confirmation required: $(echo "$response" | sed -n 's/.*"emailConfirmationRequired":\\([^,}]*\\).*/\\1/p')"
