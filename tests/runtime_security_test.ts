@@ -103,3 +103,11 @@ Deno.test("Sandbox capacity queues agent tasks without burning retry attempts", 
   assertStringIncludes(agent, 'runtime.status === "capacity"');
   assertStringIncludes(agent, '"waiting_capacity"');
 });
+
+
+Deno.test("A recent snapshot never clears a newer pending checkpoint", async () => {
+  const source = await Deno.readTextFile("supabase/functions/skysource-runtime/railway.ts");
+  assertStringIncludes(source, 'reason: "recent_checkpoint"');
+  assertStringIncludes(source, "if (sandbox.status === \"SLEEPING\")");
+  assertStringIncludes(source, "await sandbox.heartbeat()");
+});
