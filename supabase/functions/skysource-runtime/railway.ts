@@ -326,7 +326,7 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       return { row: current[0], create: false };
     }
     const rows = await tx.unsafe(
-      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,status='provisioning',updated_at=now() returning *",
+      "insert into public.skysource_agent_runtimes(owner_id,workspace_id,agent_id,project_id,environment_id,status,updated_at) values($1,$2,$3,$4,$5,'provisioning',now()) on conflict(agent_id,owner_id) do update set workspace_id=excluded.workspace_id,project_id=excluded.project_id,environment_id=excluded.environment_id,sandbox_id=null,region=null,checkpoint_name=case when public.skysource_agent_runtimes.project_id is distinct from excluded.project_id or public.skysource_agent_runtimes.environment_id is distinct from excluded.environment_id then null else public.skysource_agent_runtimes.checkpoint_name end,status='provisioning',updated_at=now() returning *",
       [ownerId, workspaceId, agentId, access.projectId, access.environmentId],
     );
     return { row: rows[0], create: true };
