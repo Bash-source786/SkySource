@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
           if (!raw) return Deno.env.get("SUPABASE_ANON_KEY") || "";
           try { return JSON.parse(raw).default || ""; } catch { return ""; }
         })();
-      const authResponse = await fetch(supabaseUrl + "/auth/v1/settings", { headers: { apikey: publishableKey } });
+      const authResponse = await fetch(supabaseUrl + "/auth/v1/settings", { headers: { apikey: publishableKey }, redirect: "error" });
       if (!authResponse.ok) throw new Error("Could not verify public signup settings.");
       const authSettings = await authResponse.json();
       const authSignupEnabled = authSettings.disable_signup !== true;
