@@ -452,6 +452,17 @@ async function initialHistory(task: Record<string, any>, agent: Record<string, a
   return history;
 }
 
+function compactHistory(history: any[], maxMessages = 32) {
+  if (history.length <= maxMessages) return history;
+  const system = history[0];
+  const latestUser = [...history].reverse().find((item) => item?.role === "user");
+  const tail = history.slice(-(maxMessages - 2));
+  const compacted = [system];
+  if (latestUser && !tail.includes(latestUser)) compacted.push(latestUser);
+  compacted.push(...tail);
+  return compacted;
+}
+
 async function claimTask() {
   return await db().begin(async (tx) => {
     const rows = await tx.unsafe(
@@ -510,7 +521,7 @@ async function processTask(task: Record<string, any>) {
     await addEvent(task, "workspace_ready", { files: hydratedFiles, synced: syncResult.files, conflicts: syncResult.conflicts, restored });
     state.workspaceReady = true;
   }
-  let history = Array.isArray(state.history) ? state.history as any[] : await initialHistory(task, { ...agent, memory: agent.memory || "" });
+  let history = compactHistory(Array.isArray(state.history) ? state.history as any[] : await initialHistory(task, { ...agent, memory: agent.memory || "" }));
   const files = await db().unsafe("select path from public.skysource_files where owner_id=$1 and workspace_id=$2 and deleted_at is null order by path limit 200", [ownerId, task.workspace_id]);
   if (history[0]?.role === "system") {
     history[0].content = systemPrompt({ ...agent, memory: agent.memory || "" }, files.map((f: any) => String(f.path)));
@@ -552,7 +563,7 @@ async function processTask(task: Record<string, any>) {
       const name = String(call.function?.name || "");
       let args: Record<string, any> = {};
       try { args = JSON.parse(call.function?.arguments || "{}"); } catch { args = {}; }
-      await addEvent(task, "tool_started", { name, arguments: args });
+      await addEvent(task, "tool_started", { toolCallId: call.id, name, arguments: args });
       let result: unknown;
       try {
         result = await executeTool(ownerId, task, String(runtime.id), sandbox, state, name, args);
@@ -560,9 +571,10 @@ async function processTask(task: Record<string, any>) {
         result = { error: error instanceof Error ? error.message : "Tool failed." };
       }
       const resultText = JSON.stringify(result);
-      history.push({ role: "tool", tool_call_id: call.id, name, content: resultText.slice(0, 12000) });
-      await addEvent(task, "tool_finished", { name, result: resultText.slice(0, 3000) });
+      history.push({ role: "tool", tool_call_id: call.id, name, content: resultText.slice(0, 6000) });
+      await addEvent(task, "tool_finished", { toolCallId: call.id, name, result: resultText.slice(0, 3000) });
     }
+    history = compactHistory(history);
     state.history = history;
     await db().unsafe(
       "update public.skysource_tasks set agent_state=$1::jsonb,last_progress_at=now(),lease_until=now()+interval '55 seconds',updated_at=now() where id=$2 and status='running' and cancel_requested_at is null",
