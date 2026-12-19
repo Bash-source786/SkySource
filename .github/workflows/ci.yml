@@ -43,4 +43,5 @@ jobs:
       - name: Launch Chromium inside the ARM64 runtime image
         run: docker run --rm --entrypoint python skysource:ci /app/deploy/oracle/arm64-smoke.py
       - name: Verify Ollama publishes an ARM64 image
-        run: docker manifest inspect ollama/ollama:latest | grep -q '"architecture": "arm64"'
+        run: |
+          docker manifest inspect ollama/ollama:latest | grep -q '"architecture": "arm64"'
