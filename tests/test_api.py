@@ -38,5 +38,9 @@ def test_api_rejects_missing_and_invalid_credentials(monkeypatch):
     assert response.status_code == 503
     assert "SKYSOURCE_ACCESS_TOKEN" in response.json()["detail"]
 
+    monkeypatch.setattr("app.ACCESS_TOKEN", "too-short")
+    response = client.get("/api/projects", headers={"Authorization": "Bearer too-short"})
+    assert response.status_code == 503
+
     # Public health is deliberately available for platform health checks.
     assert client.get("/api/health", headers={}).status_code == 200
