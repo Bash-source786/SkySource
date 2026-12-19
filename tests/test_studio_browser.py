@@ -227,7 +227,7 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                              "Plan carefully, write maintainable code and verify changes.")
             self.assertEqual(page.locator("#agentMemoryInput").input_value(),
                              "The user prefers concise plans and verified changes.")
-            self.assertEqual(page.locator("#modelSelect").input_value(), "deepseek/deepseek-chat")
+            self.assertEqual(page.locator("#modelSelect").input_value(), "deepseek-chat")
             page.close()
 
             mobile = context.new_page()
