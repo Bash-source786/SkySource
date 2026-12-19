@@ -405,7 +405,7 @@ async def terminal(x:TerminalIn):
             return result
         if not await wait_for_shell_approval(x.project_id,aid,x.command):
             raise HTTPException(403,"Terminal command denied or approval timed out.")
-        proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=TERMINAL_CWD.get(x.project_id+":"+aid,str(root)),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
         except asyncio.TimeoutError:
             proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
