@@ -98,6 +98,8 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
     name = f"skysource-{kind}-{suffix}"
     with _lock:
         client = _client()
+        if kind == "browser":
+            (workspace / ".skysource" / "browser.last_used").touch()
         try:
             desired_image_id = client.images.get(IMAGE).id
         except ImageNotFound as exc:
@@ -212,3 +214,41 @@ async def browser_screenshot(project_id: str, agent_id: str, workspace: Path, da
     path = folder / "latest.png"
     path.write_bytes(base64.b64decode(result["png"], validate=True))
     return str(path)
+
+
+def cleanup_idle_browsers(idle_seconds: int = 900) -> int:
+    """Stop idle browser containers while preserving their mounted profiles."""
+    if not enabled():
+        return 0
+    stopped = 0
+    cutoff = time.time() - idle_seconds
+    with _lock:
+        try:
+            containers = _client().containers.list(
+                all=True, filters={"label": ["app=skysource", "kind=browser"]}
+            )
+        except Exception:
+            return 0
+        for container in containers:
+            labels = container.labels or {}
+            project_id = labels.get("workspace", "")
+            agent_id = labels.get("agent", "")
+            if not project_id or not agent_id:
+                continue
+            if agent_id == "default-" + project_id:
+                workspace = DATA_DIR / "workspaces" / project_id
+            else:
+                workspace = DATA_DIR / "agent-workspaces" / project_id / agent_id
+            marker = workspace / ".skysource" / "browser.last_used"
+            try:
+                last_used = marker.stat().st_mtime
+            except OSError:
+                last_used = 0
+            try:
+                container.reload()
+                if container.status == "running" and last_used < cutoff:
+                    container.stop(timeout=5)
+                    stopped += 1
+            except Exception:
+                continue
+    return stopped
