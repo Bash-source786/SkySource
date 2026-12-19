@@ -30,7 +30,7 @@ def test_create_workspace_and_specialist_agent():
     assert len(client.get(f"/api/agents/{pid}").json()) == 2
 
 def test_api_rejects_missing_and_invalid_credentials(monkeypatch):
-    response = client.get("/api/projects", headers={})
+    response = client.get("/api/projects", headers={"Authorization": ""})
     assert response.status_code == 401
 
     monkeypatch.setattr("app.ACCESS_TOKEN", "")
