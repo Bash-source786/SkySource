@@ -9,6 +9,7 @@ import os
 import secrets
 import shlex
 import threading
+import time
 from pathlib import Path
 
 import docker
@@ -24,7 +25,16 @@ _lock = threading.RLock()
 _docker_client = None
 
 def enabled() -> bool:
-    return (os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true" and os.getenv("SKYSOURCE_EGRESS_GUARD_READY", "false").lower() == "true")
+    if os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() != "true":
+        return False
+    if os.getenv("SKYSOURCE_EGRESS_GUARD_READY", "false").lower() != "true":
+        return False
+    marker = DATA_DIR / ".egress-guard-ready"
+    try:
+        boot_time = time.time() - float(Path("/proc/uptime").read_text().split()[0])
+        return marker.is_file() and marker.stat().st_mtime >= boot_time
+    except (OSError, ValueError, IndexError):
+        return False
 
 def _identity(project_id: str, agent_id: str) -> str:
     return hashlib.sha256((project_id + ":" + agent_id).encode()).hexdigest()[:20]
