@@ -50,7 +50,7 @@ async def main():
                     is_mobile=True,
                     has_touch=True,
                 )
-                await mobile.goto("http://127.0.0.1:8765/", wait_until="networkidle")
+                await mobile.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
                 assert "SkySource" in await mobile.title()
                 for selector in ("#voiceBtn", "#teamRun", "#uploadFile", "#settingsBtn", "#send"):
                     assert await mobile.locator(selector).is_visible(), f"Missing mobile control: {selector}"
