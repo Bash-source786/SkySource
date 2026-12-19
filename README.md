@@ -21,6 +21,8 @@ Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop
 
 The Docker runtime below runs SkySource, a terminal, Playwright browser, persistent files and local Ollama inference together on one machine. It is a single-owner installation, not a public multi-tenant service. It is the option for users who need a real terminal and browser controlled by the agent without relying on hosted model inference.
 
+Each agent has its own application-level workspace, terminal working directory, browser profile and conversation history. The default agent keeps the original workspace path so existing projects remain compatible. These are separate directories and browser profiles on the same host, **not separate virtual machines or security boundaries**.
+
 ## Quick start (Docker - recommended for the full local runtime)
 
 Requirements: Docker Desktop or Docker Engine with Docker Compose, plus enough free disk space and RAM for the local model. The first start downloads the Ollama image and model and can take a while.
