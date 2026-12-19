@@ -37,6 +37,7 @@ write_files:
       SKYSOURCE_SANDBOX_ENABLED=true
       SKYSOURCE_SANDBOX_IMAGE=skysource-agent-sandbox:latest
       SKYSOURCE_DOCKER_NETWORK=skysource_default
+      SKYSOURCE_SHELL_NETWORK=skysource-agent-egress
       SKYSOURCE_HOST_DATA_DIR=/opt/skysource/data
       DOCKER_GID=${DOCKER_GID}
       SKYSOURCE_DOMAIN=skysource.duckdns.org
@@ -47,6 +48,10 @@ write_files:
       install -d -o 10001 -g 10001 -m 0750 data
       docker build -f deploy/sandbox/Dockerfile -t skysource-agent-sandbox:latest deploy/sandbox
       docker compose -f docker-compose.yml up -d --build
+      install -m 0755 deploy/oracle/skysource-egress-guard.sh /usr/local/sbin/skysource-egress-guard
+      install -m 0644 deploy/oracle/skysource-egress-guard.service /etc/systemd/system/skysource-egress-guard.service
+      systemctl daemon-reload
+      systemctl enable --now skysource-egress-guard.service
       echo "SkySource initialised. Run /opt/skysource/deploy/oracle/setup-duckdns.sh after SSH login to enable HTTPS."
 
 runcmd:
