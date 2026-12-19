@@ -164,6 +164,17 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
         response = user_a.post("/api/agents", json={"project_id": pid, "name": f"Agent {index}", "instructions": "Specialist"})
         assert response.status_code == 200
     assert user_a.post("/api/agents", json={"project_id": pid, "name": "Over quota", "instructions": "Specialist"}).status_code == 429
+    agents = user_a.get(f"/api/agents/{pid}").json()
+    async def fake_run_agent(task_id, *args, **kwargs):
+        app_module.RUNNING.pop(task_id, None)
+        app_module.RUNNING_OWNER.pop(task_id, None)
+    monkeypatch.setattr(app_module, "run_agent", fake_run_agent)
+    team = user_a.post("/api/orchestrate", json={"project_id": pid, "message": "Compare two approaches", "agent_ids": [agents[0]["id"], agents[1]["id"]]})
+    assert team.status_code == 200
+    assert len(team.json()["tasks"]) == 2
+    assert user_b.post("/api/orchestrate", json={"project_id": pid, "message": "steal", "agent_ids": [agents[0]["id"], agents[1]["id"]]}).status_code == 404
+    app_module.RUNNING.clear()
+    app_module.RUNNING_OWNER.clear()
 
     user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key"})
     user_b.put("/api/settings", json={"model": "user-b-model", "api_key": "user-b-secret-key"})
