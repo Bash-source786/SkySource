@@ -8,7 +8,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
