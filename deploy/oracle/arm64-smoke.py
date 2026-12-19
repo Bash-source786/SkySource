@@ -53,7 +53,7 @@ async def main():
                 )
                 await mobile.add_init_script(f"sessionStorage.setItem('skysource_token', '{token}')")
                 await mobile.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
-                await mobile.wait_for_selector("#mobileWorkspace option", timeout=20000)
+                await mobile.wait_for_selector("#mobileWorkspace option", state="attached", timeout=20000)
                 assert "SkySource" in await mobile.title()
                 for selector in ("#voiceBtn", "#teamRun", "#uploadFile", "#settingsBtnMobile", "#mobileWorkspace", "#mobileNewProject", "#send"):
                     assert await mobile.locator(selector).is_visible(), f"Missing mobile control: {selector}"
@@ -70,7 +70,7 @@ async def main():
                 desktop = await browser.new_page(viewport={"width": 1440, "height": 900})
                 await desktop.add_init_script(f"sessionStorage.setItem('skysource_token', '{token}')")
                 await desktop.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
-                await desktop.wait_for_selector("#agentSelect option", timeout=20000)
+                await desktop.wait_for_selector("#agentSelect option", state="attached", timeout=20000)
                 assert await desktop.locator("#welcome").is_visible()
                 assert await desktop.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Desktop layout overflows horizontally"
             finally:
