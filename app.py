@@ -661,9 +661,41 @@ async def get_file(pid:str,path:str,agent_id:str|None=None):
     return {"path":path,"content":p.read_text(errors="replace")}
 @app.put("/api/file/{pid}")
 async def put_file(pid:str,body:dict,agent_id:str|None=None):
-    p=safe_path(pid,body["path"],agent_id); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
+    content = str(body.get("content", ""))
+    encoded_size = len(content.encode("utf-8"))
+    if encoded_size > 1_000_000: raise HTTPException(413, "A single file is limited to 1 MB.")
+    p=safe_path(pid,body["path"],agent_id)
+    if OWNER_ID.get():
+        root = agent_workspace(pid, agent_id)
+        used = sum(item.stat().st_size for item in root.rglob("*") if item.is_file() and not item.is_symlink())
+        previous = p.stat().st_size if p.is_file() else 0
+        if used - previous + encoded_size > 100 * 1024 * 1024: raise HTTPException(413, "This agent workspace has reached its 100 MB file quota.")
+    p.parent.mkdir(parents=True,exist_ok=True); p.write_text(content)
     await event(pid,"file_changed",{"path":body["path"],"agent_id":agent_id})
     return {"saved":True}
+
+@app.post("/api/upload/{pid}")
+async def upload_file(pid: str, file: UploadFile = File(...), agent_id: str | None = None):
+    aid = resolve_agent_id(pid, agent_id)
+    filename = Path((file.filename or "").replace("\\", "/")).name
+    if not filename or filename in {".", ".."}: raise HTTPException(400, "Choose a valid file name.")
+    content = await file.read(1_000_001)
+    if len(content) > 1_000_000: raise HTTPException(413, "A single upload is limited to 1 MB.")
+    root = agent_workspace(pid, aid)
+    if OWNER_ID.get():
+        used = sum(item.stat().st_size for item in root.rglob("*") if item.is_file() and not item.is_symlink())
+        if used + len(content) > 100 * 1024 * 1024: raise HTTPException(413, "This agent workspace has reached its 100 MB file quota.")
+    target = safe_path(pid, filename, aid)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    await event(pid, "file_changed", {"path": filename, "agent_id": aid})
+    return {"saved": True, "path": filename, "size": len(content)}
+
+@app.get("/api/download/{pid}")
+async def download_file(pid: str, path: str, agent_id: str | None = None):
+    target = safe_path(pid, path, agent_id)
+    if not target.is_file(): raise HTTPException(404, "File not found.")
+    return FileResponse(target, filename=target.name)
 @app.on_event("startup")
 async def resume_queued():
     with db() as c:
