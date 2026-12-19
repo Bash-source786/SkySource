@@ -20,7 +20,7 @@ NETWORK = os.getenv("SKYSOURCE_DOCKER_NETWORK", "skysource_default")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data")).resolve()
 HOST_DATA_DIR = os.getenv("SKYSOURCE_HOST_DATA_DIR", "").strip()
 _lock = threading.RLock()
-_clients = {}
+_docker_client = None
 
 def enabled() -> bool:
     return os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true"
@@ -49,7 +49,10 @@ def _paths(workspace: Path):
     return host_workspace, token
 
 def _client():
-    return docker.from_env(timeout=12)
+    global _docker_client
+    if _docker_client is None:
+        _docker_client = docker.from_env(timeout=12)
+    return _docker_client
 
 def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
     if not enabled():
@@ -60,8 +63,12 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
     with _lock:
         client = _client()
         try:
+            desired_image_id = client.images.get(IMAGE).id
+        except ImageNotFound as exc:
+            raise RuntimeError("The isolated SkySource sandbox image has not been built on this host.") from exc
+        try:
             container = client.containers.get(name)
-            if container.attrs.get("Config", {}).get("Image") != IMAGE:
+            if container.image.id != desired_image_id:
                 container.remove(force=True)
                 container = None
         except NotFound:
