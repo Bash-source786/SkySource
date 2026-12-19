@@ -45,4 +45,4 @@ async function bootstrap(){try{let s=await api("/api/settings");setModels(s.base
 window.skyBootstrap=bootstrap;
 window.addEventListener("skysource:session",e=>{if(e.detail?.signedIn)bootstrap();else{$("messages").innerHTML="";$("projects").innerHTML="";activity("Sign in required","Your private SkySource workspace is locked.")}});
 window.SkySourceAuth?.ready?.then(session=>{if(session)bootstrap();else{activity("Sign in to SkySource","Create an account or sign in to open your private workspace.");window.SkySourceAuth.open()}});
-\nif("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("/static/sw.js").catch(()=>{});
+if("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("/static/sw.js").catch(()=>{});
