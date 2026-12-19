@@ -27,6 +27,7 @@ jobs:
       - name: Validate Oracle deployment files
         run: |
           bash -n deploy/oracle/setup-duckdns.sh
+          bash -n deploy/oracle/skysource-egress-guard.sh
           python -m pip install pyyaml
           python - <<'PY'
           from pathlib import Path
