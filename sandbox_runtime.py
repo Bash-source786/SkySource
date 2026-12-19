@@ -24,7 +24,7 @@ _lock = threading.RLock()
 _docker_client = None
 
 def enabled() -> bool:
-    return os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true"
+    return (os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true" and os.getenv("SKYSOURCE_EGRESS_GUARD_READY", "false").lower() == "true")
 
 def _identity(project_id: str, agent_id: str) -> str:
     return hashlib.sha256((project_id + ":" + agent_id).encode()).hexdigest()[:20]
