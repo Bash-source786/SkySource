@@ -310,6 +310,8 @@ async def tasks(pid:str):
 async def chat(x:ChatIn):
     agent_workspace(x.project_id,x.agent_id)
     owner_id = OWNER_ID.get()
+    if owner_id and len(RUNNING) >= 4:
+        raise HTTPException(429, "SkySource is at its current free-host capacity. Wait for an active run to finish and try again.")
     if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
         raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
     if not x.message.strip(): raise HTTPException(400,"Message is empty")
