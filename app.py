@@ -463,7 +463,24 @@ async def wait_for_shell_approval(pid,aid,command,task_id=None):
         return bool(await asyncio.wait_for(future,timeout=900))
     except asyncio.TimeoutError:
         APPROVALS.pop(eid,None)
+        with db() as c:
+            current=c.execute("SELECT data FROM events WHERE id=?",(eid,)).fetchone()
+            if current:
+                payload=json.loads(current["data"])
+                if payload.get("decision")=="pending":
+                    payload["decision"]="expired"
+                    c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(payload),eid))
         return False
+    except asyncio.CancelledError:
+        APPROVALS.pop(eid,None)
+        with db() as c:
+            current=c.execute("SELECT data FROM events WHERE id=?",(eid,)).fetchone()
+            if current:
+                payload=json.loads(current["data"])
+                if payload.get("decision")=="pending":
+                    payload["decision"]="cancelled"
+                    c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(payload),eid))
+        raise
 
 TOOLS=[
  {"type":"function","function":{"name":"shell","description":"Run a command in the project workspace. Use for tests, builds and developer tools. Commands are subject to approval policy.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
