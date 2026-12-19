@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 from app import app
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer test-token"})
 
 def test_health():
     response = client.get("/api/health")
@@ -28,3 +28,15 @@ def test_create_workspace_and_specialist_agent():
     assert response.status_code == 200
     assert response.json()["name"] == "Researcher"
     assert len(client.get(f"/api/agents/{pid}").json()) == 2
+
+def test_api_rejects_missing_and_invalid_credentials(monkeypatch):
+    response = client.get("/api/projects", headers={})
+    assert response.status_code == 401
+
+    monkeypatch.setattr("app.ACCESS_TOKEN", "")
+    response = client.get("/api/projects", headers={})
+    assert response.status_code == 503
+    assert "SKYSOURCE_ACCESS_TOKEN" in response.json()["detail"]
+
+    # Public health is deliberately available for platform health checks.
+    assert client.get("/api/health", headers={}).status_code == 200
