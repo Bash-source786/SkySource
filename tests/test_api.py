@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 from app import app
 
-client = TestClient(app, headers={"Authorization": "Bearer test-token"})
+client = TestClient(app, headers={"Authorization": "Bearer test-token-0123456789abcdef0123456789abcdef"})
 
 def test_health():
     response = client.get("/api/health")
