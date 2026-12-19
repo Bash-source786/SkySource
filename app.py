@@ -383,6 +383,8 @@ async def terminal(x:TerminalIn):
     root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
     if OWNER_ID.get():
+        if not await wait_for_shell_approval(x.project_id, aid, x.command):
+            raise HTTPException(403, "Terminal command denied or approval timed out.")
         try:
             result = await sandbox_exec(x.project_id, aid, root, x.command)
         except Exception as exc:
@@ -461,6 +463,8 @@ async def call_tool(pid,tid,aid,name,args):
             return "Computer control is disabled because per-agent Docker isolation is not enabled."
         root = agent_workspace(pid, aid)
         if name == "shell":
+            if not await wait_for_shell_approval(pid, aid, args["command"], tid):
+                return "Command denied or approval timed out."
             result = await sandbox_exec(pid, aid, root, args["command"])
             await event(pid, "terminal_output", {"command": args["command"], **result, "agent_id": aid}, tid)
             return f"Exit code: {result['exit_code']}\\n{result['output']}"
