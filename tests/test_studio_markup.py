@@ -77,6 +77,19 @@ class StudioMarkupTests(unittest.TestCase):
         duplicates = sorted({value for value in self.parser.ids if self.parser.ids.count(value) > 1})
         self.assertEqual(duplicates, [])
 
+    def test_installable_offline_web_app_metadata(self):
+        html = Path("studio/index.html").read_text(encoding="utf-8")
+        manifest = Path("studio/manifest.webmanifest").read_text(encoding="utf-8")
+        worker = Path("studio/sw.js").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest"', html)
+        self.assertIn('rel="apple-touch-icon"', html)
+        self.assertIn('"display":"standalone"', manifest)
+        self.assertIn('"start_url":"./"', manifest)
+        self.assertIn("self.skipWaiting()", worker)
+        self.assertIn("self.clients.claim()", worker)
+        self.assertIn("request.mode==='navigate'", worker)
+        self.assertIn("SkySource is offline", worker)
+
 
 if __name__ == "__main__":
     unittest.main()
