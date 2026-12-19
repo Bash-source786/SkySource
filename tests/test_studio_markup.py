@@ -52,6 +52,8 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn("createAgentModal", self.parser.ids)
         self.assertIn("newAgentName", self.parser.ids)
         self.assertIn("newAgentInstructions", self.parser.ids)
+        self.assertIn("createFileModal", self.parser.ids)
+        self.assertIn("newFilePath", self.parser.ids)
         self.assertIn("agentNameInput", self.parser.ids)
         self.assertIn("agentInstructionsInput", self.parser.ids)
         self.assertIn("agentMemoryInput", self.parser.ids)
