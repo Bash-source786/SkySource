@@ -41,16 +41,15 @@ services:
       SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:-}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      SKYSOURCE_SANDBOX_ENABLED: ${SKYSOURCE_SANDBOX_ENABLED:-false}
+      SKYSOURCE_SANDBOX_IMAGE: ${SKYSOURCE_SANDBOX_IMAGE:-skysource-agent-sandbox:latest}
+      SKYSOURCE_DOCKER_NETWORK: ${SKYSOURCE_DOCKER_NETWORK:-skysource_default}
+      SKYSOURCE_HOST_DATA_DIR: ${SKYSOURCE_HOST_DATA_DIR:-/opt/skysource/data}
     group_add:
       - "${DOCKER_GID:-999}"
     volumes:
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
-    environment:
-      SKYSOURCE_SANDBOX_ENABLED: ${SKYSOURCE_SANDBOX_ENABLED:-false}
-      SKYSOURCE_SANDBOX_IMAGE: ${SKYSOURCE_SANDBOX_IMAGE:-skysource-agent-sandbox:latest}
-      SKYSOURCE_DOCKER_NETWORK: ${SKYSOURCE_DOCKER_NETWORK:-skysource_default}
-      SKYSOURCE_HOST_DATA_DIR: ${SKYSOURCE_HOST_DATA_DIR:-${PWD}/data}
     restart: unless-stopped
 
 volumes:
