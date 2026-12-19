@@ -12,3 +12,5 @@
 #teamRun{border-color:#445a36;background:#202d1b;color:var(--accent)}
 
 .file{align-items:center}.file span{min-width:0;flex:1;overflow-wrap:anywhere}.file-download{border:0;background:transparent;color:var(--muted);padding:3px 7px;cursor:pointer;border-radius:5px}.file-download:hover{background:#202a1d;color:var(--accent)}
+
+#settingsBtnMobile{display:none}@media(max-width:900px){#settingsBtnMobile{display:inline-flex}}
