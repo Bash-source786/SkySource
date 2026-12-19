@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
+from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -169,11 +170,8 @@ def save_setting(k, v):
             c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
 
 def require_private_execution():
-    if OWNER_ID.get():
-        raise HTTPException(
-            503,
-            "Terminal and remote-browser execution are temporarily unavailable for cloud accounts until isolated per-agent containers are enabled. Your files, conversations and settings remain private.",
-        )
+    if OWNER_ID.get() and not sandbox_enabled():
+        raise HTTPException(503, "Per-agent Docker isolation is not enabled on this host. Terminal and browser actions remain disabled for cloud accounts.")
 
 def workspace(pid):
     owner_id = OWNER_ID.get()
@@ -332,6 +330,13 @@ async def terminal(x:TerminalIn):
     aid=resolve_agent_id(x.project_id,x.agent_id)
     root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
+    if OWNER_ID.get():
+        try:
+            result = await sandbox_exec(x.project_id, aid, root, x.command)
+        except Exception as exc:
+            raise HTTPException(503, str(exc)) from exc
+        await event(x.project_id, "terminal_output", {"command": x.command, **result, "agent_id": aid})
+        return result
     if not await wait_for_shell_approval(x.project_id,aid,x.command):
         raise HTTPException(403,"Terminal command denied or approval timed out.")
     proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
@@ -400,7 +405,31 @@ SYSTEM="""You are SkySource, a persistent autonomous computer-use agent. Work to
 async def call_tool(pid,tid,aid,name,args):
     runtime_id=pid+"--"+aid
     if OWNER_ID.get() and name in {"shell", "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press", "browser_screenshot"}:
-        return "This computer-control capability is disabled for cloud accounts until per-agent container isolation is enabled."
+        if not sandbox_enabled():
+            return "Computer control is disabled because per-agent Docker isolation is not enabled."
+        root = agent_workspace(pid, aid)
+        if name == "shell":
+            result = await sandbox_exec(pid, aid, root, args["command"])
+            await event(pid, "terminal_output", {"command": args["command"], **result, "agent_id": aid}, tid)
+            return f"Exit code: {result['exit_code']}\\n{result['output']}"
+        if name == "browser_navigate":
+            result = await sandbox_browser_navigate(pid, aid, root, args["url"])
+            await event(pid, "browser_navigated", result, tid); return json.dumps(result)
+        if name == "browser_snapshot":
+            result = await sandbox_browser_snapshot(pid, aid, root)
+            await event(pid, "browser_snapshot", {"url": result["url"], "title": result["title"]}, tid); return json.dumps(result)
+        if name == "browser_click":
+            result = await sandbox_browser_click(pid, aid, root, args["selector"])
+            await event(pid, "browser_action", {"action": "click", "selector": args["selector"], **result}, tid); return json.dumps(result)
+        if name == "browser_type":
+            result = await sandbox_browser_type(pid, aid, root, args["selector"], args["text"])
+            await event(pid, "browser_action", {"action": "type", "selector": args["selector"]}, tid); return json.dumps(result)
+        if name == "browser_press":
+            result = await sandbox_browser_press(pid, aid, root, args["selector"], args["key"])
+            await event(pid, "browser_action", {"action": "press", "key": args["key"], **result}, tid); return json.dumps(result)
+        if name == "browser_screenshot":
+            path = await sandbox_browser_screenshot(pid, aid, root, DATA)
+            await event(pid, "browser_screenshot", {"path": path}, tid); return "Screenshot saved to " + path
     if name=="browser_navigate":
         result=await browser_navigate(runtime_id,DATA,args["url"]); await event(pid,"browser_navigated",result,tid); return json.dumps(result)
     if name=="browser_snapshot":
@@ -535,20 +564,28 @@ def browser_agent_key(pid, aid):
 @app.post("/api/browser/{pid}/navigate")
 async def browser_navigate_api(pid:str,x:BrowserNavigateIn,agent_id:str|None=None):
     require_private_execution()
-    key=browser_agent_key(pid,agent_id)
+    aid=resolve_agent_id(pid,agent_id)
+    if OWNER_ID.get():
+        try: return await sandbox_browser_navigate(pid,aid,agent_workspace(pid,aid),x.url)
+        except Exception as e: raise HTTPException(400,str(e))
+    key=browser_agent_key(pid,aid)
     try: return await browser_navigate(key,DATA,x.url)
     except Exception as e: raise HTTPException(400,str(e))
 @app.get("/api/browser/{pid}/state")
 async def browser_state(pid:str,agent_id:str|None=None):
     require_private_execution()
-    key=browser_agent_key(pid,agent_id)
-    try: return await browser_snapshot(key,DATA)
+    aid=resolve_agent_id(pid,agent_id)
+    try:
+        if OWNER_ID.get(): return await sandbox_browser_snapshot(pid,aid,agent_workspace(pid,aid))
+        return await browser_snapshot(browser_agent_key(pid,aid),DATA)
     except Exception as e: return {"open":False,"error":str(e)}
 @app.get("/api/browser/{pid}/screenshot")
 async def browser_screenshot_file(pid:str,agent_id:str|None=None):
     require_private_execution()
-    key=browser_agent_key(pid,agent_id)
-    try: path=await browser_screenshot(key,DATA)
+    aid=resolve_agent_id(pid,agent_id)
+    try:
+        path = (await sandbox_browser_screenshot(pid,aid,agent_workspace(pid,aid),DATA) if OWNER_ID.get()
+                else await browser_screenshot(browser_agent_key(pid,aid),DATA))
     except Exception as e: raise HTTPException(409,str(e))
     return FileResponse(path,media_type="image/png",filename="browser.png")
 @app.get("/api/files/{pid}")
