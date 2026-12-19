@@ -1,6 +1,7 @@
 name: Studio checks
 on:
   push:
+    branches: [main]
     paths:
       - 'studio/**'
       - 'tests/test_studio_*.py'
@@ -12,6 +13,9 @@ on:
       - 'tests/test_studio_*.py'
       - 'render.yaml'
       - '.github/workflows/studio.yml'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   static-studio:
     runs-on: ubuntu-latest
@@ -24,12 +28,14 @@ jobs:
         run: |
           node --check studio/app.js
           node --check studio/cloud-auth.js
+          node --check studio/runtime.js
+          node --check studio/sw.js
       - name: Test Studio document structure
         run: python tests/test_studio_markup.py -v
       - name: Install browser smoke-test dependencies
         run: |
           python -m pip install playwright
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium webkit
       - name: Test desktop and mobile interactions
         run: |
           python -m http.server 8000 --directory studio >/tmp/skysource-http.log 2>&1 &
@@ -46,7 +52,7 @@ jobs:
           from pathlib import Path
           html = Path('studio/index.html').read_text()
           js = Path('studio/app.js').read_text()
-          required = ['projectList', 'chatForm', 'preview', 'codePane', 'settingsModal', 'apiKey', 'accountOpen', 'accountModal', 'authEmail', 'authPassword', 'authSubmit', 'agentNameInput', 'agentInstructionsInput', 'agentMemoryInput']
+          required = ['projectList', 'chatForm', 'preview', 'codePane', 'settingsModal', 'apiKey', 'accountOpen', 'accountModal', 'authEmail', 'authPassword', 'authSubmit', 'agentNameInput', 'agentInstructionsInput', 'agentMemoryInput', 'terminalPane', 'terminalOutput', 'browserPane', 'browserImage', 'railwayConnect', 'railwayProjectSelect', 'railwayEnvironmentSelect', 'cloudKeySave', 'removeCloudKey', 'terminalStart', 'terminalStop', 'cancelCloudTask', 'browserGo', 'browserApply', 'browserScreenshot']
           for item in required:
               assert f'id="{item}"' in html, f'missing HTML element: {item}'
           for item in ['list_files', 'read_file', 'write_file', 'delete_file', 'finish']:

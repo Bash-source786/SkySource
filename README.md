@@ -8,14 +8,15 @@ SkySource currently has two distinct ways to use it. They share the project, but
 
 Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop, tablet or mobile browser.
 
-- Create multiple named agents with separate projects and conversations.
-- Configure each agent's role instructions, persistent memory and model preference.
-- Sign in with email/password to sync agent settings, memory, files and conversations across devices.
-- Choose an AI provider/model and use your own provider key. Keys stay in the current browser session and are not uploaded or synced.
-- Edit project files, export projects and preview HTML/CSS/JavaScript in an isolated iframe.
-- Public self-service registration; usage is subject to Supabase, hosting and model-provider limits.
+- Create multiple named agents with separate projects, conversations, instructions, memory and model preferences.
+- Sign in to sync workspaces and files across devices.
+- Connect a Railway workspace to give each agent its own isolated Linux computer, terminal and Playwright browser.
+- Run durable background agent tasks that continue after the browser tab closes.
+- Restore agent computers from full filesystem checkpoints; source files are also synchronized to Supabase.
+- Choose an OpenAI-compatible model provider. API keys are encrypted server-side and never passed into the sandbox.
+- Public self-service registration; there is no arbitrary SkySource account cap.
 
-**Important boundary:** Hosted Studio is a cloud-synced browser coding workspace, not a remote computer. The agent loop and preview run in the browser. It does not currently provide a hosted Linux terminal, Node/npm processes, isolated per-agent cloud computers, remote browser automation or durable background agents. AI coding requires a provider API key; free model availability and quotas depend on the provider. See [Studio setup and limitations](./studio/README.md) and [cloud account setup](./studio/CLOUD_SETUP.md).
+The hosted runtime requires the Supabase Edge Function and runtime migration, plus Railway Sandboxes enabled through Priority Boarding. Use a free Railway workspace with no payment method or paid overage for a strict £0 compute budget. SkySource cannot set Railway's provider-side billing cap and never silently upgrades or falls back to paid compute. AI inference may have separate provider limits or charges. See [Studio documentation](./studio/README.md) and [cloud setup](./studio/CLOUD_SETUP.md).
 
 ## Self-hosted full runtime
 

@@ -48,9 +48,20 @@ class StudioMarkupTests(unittest.TestCase):
     def test_cloud_account_controls_are_in_parent_document(self):
         self.assertIn("accountModal", self.parser.ids)
         self.assertIn("accountOpen", self.parser.ids)
+        self.assertIn("installApp", self.parser.ids)
+        self.assertIn("createAgentModal", self.parser.ids)
+        self.assertIn("newAgentName", self.parser.ids)
+        self.assertIn("newAgentInstructions", self.parser.ids)
+        self.assertIn("createFileModal", self.parser.ids)
+        self.assertIn("newFilePath", self.parser.ids)
         self.assertIn("agentNameInput", self.parser.ids)
         self.assertIn("agentInstructionsInput", self.parser.ids)
         self.assertIn("agentMemoryInput", self.parser.ids)
+        for element_id in ("terminalPane", "terminalOutput", "browserPane", "browserImage",
+                           "railwayConnect", "railwayProjectSelect", "railwayEnvironmentSelect",
+                           "cloudKeySave", "removeCloudKey", "terminalStart", "terminalStop",
+                           "cancelCloudTask", "browserGo", "browserApply", "browserScreenshot"):
+            self.assertIn(element_id, self.parser.ids)
         self.assertNotIn("accountModal", self.parser.iframe_ids)
         self.assertNotIn("accountOpen", self.parser.iframe_ids)
 
@@ -63,12 +74,35 @@ class StudioMarkupTests(unittest.TestCase):
         sources = [src for src, _ in self.parser.script_sources]
         self.assertEqual(sources.count("./app.js"), 1)
         self.assertEqual(sources.count("./cloud-auth.js"), 1)
+        self.assertEqual(sources.count("./runtime.js"), 1)
         self.assertLess(sources.index("./app.js"), sources.index("./cloud-auth.js"))
+        self.assertLess(sources.index("./cloud-auth.js"), sources.index("./runtime.js"))
         self.assertFalse(next(in_iframe for src, in_iframe in self.parser.script_sources if src == "./cloud-auth.js"))
 
     def test_ids_are_unique(self):
         duplicates = sorted({value for value in self.parser.ids if self.parser.ids.count(value) > 1})
         self.assertEqual(duplicates, [])
+
+    def test_installable_offline_web_app_metadata(self):
+        html = Path("studio/index.html").read_text(encoding="utf-8")
+        manifest = Path("studio/manifest.webmanifest").read_text(encoding="utf-8")
+        worker = Path("studio/sw.js").read_text(encoding="utf-8")
+        css = Path("studio/styles.css").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest"', html)
+        self.assertIn('rel="apple-touch-icon"', html)
+        self.assertIn('name="apple-mobile-web-app-capable" content="yes"', html)
+        self.assertIn('name="apple-mobile-web-app-title" content="SkySource"', html)
+        self.assertIn('"display":"standalone"', manifest)
+        self.assertIn('"start_url":"./"', manifest)
+        self.assertIn('./icons/icon-192.png', manifest)
+        self.assertIn("self.skipWaiting()", worker)
+        self.assertIn("self.clients.claim()", worker)
+        self.assertIn("request.mode==='navigate'", worker)
+        self.assertIn("SkySource is offline", worker)
+        self.assertIn("env(safe-area-inset-top)", css)
+        self.assertIn("env(safe-area-inset-bottom)", css)
+        self.assertIn("max-height:calc(100dvh", css)
+        self.assertIn("-webkit-overflow-scrolling:touch", css)
 
 
 if __name__ == "__main__":
