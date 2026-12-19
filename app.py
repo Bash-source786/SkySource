@@ -415,13 +415,19 @@ async def cancel(tid:str):
     return {"status":"cancelled"}
 @app.post("/api/approvals/{eid}")
 async def approval(eid:int,decision:dict):
+    # Authorize against the owning workspace before mutating the approval event.
     with db() as c:
-        r=c.execute("SELECT * FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
-        if not r: raise HTTPException(404,"Approval not found")
-        project_row = r["project_id"]
-        d=json.loads(r["data"]); d["decision"]="approved" if decision.get("approve") else "denied"
+        r=c.execute("SELECT project_id FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
+    if not r: raise HTTPException(404,"Approval not found")
+    workspace(r["project_id"])
+    with db() as c:
+        current=c.execute("SELECT data FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
+        if not current: raise HTTPException(404,"Approval not found")
+        d=json.loads(current["data"])
+        if d.get("decision") != "pending":
+            raise HTTPException(409,"This approval has already been decided.")
+        d["decision"]="approved" if decision.get("approve") else "denied"
         c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(d),eid))
-    workspace(project_row)
     waiter=APPROVALS.pop(eid,None)
     if waiter and not waiter.done(): waiter.set_result(bool(decision.get("approve")))
     return {"decision":d["decision"]}
