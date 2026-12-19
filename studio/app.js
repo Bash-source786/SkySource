@@ -32,7 +32,26 @@ $("chatForm").addEventListener("submit",async e=>{e.preventDefault();if(busy)ret
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit()}});
 document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus()}));
 $("editor").addEventListener("input",()=>{const p=current();if(!activeFile)return;p.files[activeFile]=$("editor").value;p.fileMeta=p.fileMeta||{};p.fileMeta[activeFile]={updatedAt:Date.now(),lastSyncedAt:p.fileMeta[activeFile]?.lastSyncedAt||0};persist();$("saveStatus").textContent="Saved locally";renderPreview()});
-$("newProject").onclick=()=>{const p=starter();p.name=prompt("Name this agent","New agent")?.trim()||"New agent";p.agentName=p.name;p.agentInstructions=prompt("What should this agent specialise in?","A capable software engineer who builds polished, reliable web applications.")||"";projects.unshift(p);activeFile=null;persist();selectProject(p.id);$("sidebar").classList.remove("open");toast("New agent created")};
+function openCreateAgent(){
+  $("newAgentName").value="";
+  $("newAgentInstructions").value="A capable software engineer who builds polished, reliable web applications.";
+  $("createAgentModal").classList.remove("hidden");
+  setTimeout(()=>$("newAgentName").focus(),0);
+}
+function closeCreateAgent(){$("createAgentModal").classList.add("hidden")}
+function createAgent(){
+  const name=$("newAgentName").value.trim();
+  if(!name){$("newAgentName").focus();toast("Give your agent a name first");return}
+  const p=starter();
+  p.name=name.slice(0,60);p.agentName=p.name;p.agentInstructions=$("newAgentInstructions").value.trim();
+  projects.unshift(p);activeFile=null;persist();selectProject(p.id);closeCreateAgent();$("sidebar").classList.remove("open");toast("New agent created");
+}
+$("newProject").onclick=openCreateAgent;
+$("createAgentClose").onclick=closeCreateAgent;
+$("createAgentCancel").onclick=closeCreateAgent;
+$("createAgentConfirm").onclick=createAgent;
+$("createAgentModal").addEventListener("click",event=>{if(event.target===$("createAgentModal"))closeCreateAgent()});
+$("newAgentName").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();createAgent()}});
 $("addFile").onclick=()=>{const path=prompt("New file path (for example: components/header.html)");if(!path)return;const p=current();if(path.startsWith("/")||path.split("/").includes("..")||p.files[path]!==undefined){toast("Invalid or existing file path");return}p.files[path]="";p.fileMeta=p.fileMeta||{};p.fileMeta[path]={updatedAt:Date.now(),lastSyncedAt:0};p.deletedFiles=p.deletedFiles||{};delete p.deletedFiles[path];persist();openFile(path);renderFiles()};
 $("downloadFile").onclick=()=>{if(!activeFile)return;const blob=new Blob([current().files[activeFile]],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=activeFile.split("/").pop();a.click();URL.revokeObjectURL(a.href)};
 $("exportProject").onclick=exportProject;$("refreshPreview").onclick=renderPreview;$("openPreview").onclick=()=>{const w=window.open();if(w){w.document.open();w.document.write($("preview").srcdoc);w.document.close()}};
