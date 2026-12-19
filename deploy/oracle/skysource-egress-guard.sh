@@ -6,8 +6,16 @@ SHELL_NETWORK="${SKYSOURCE_SHELL_NETWORK:-skysource-agent-egress}"
 READY_FILE="/opt/skysource/data/.egress-guard-ready"
 rm -f "$READY_FILE"
 
-# Create the dedicated egress-only network if it does not exist.
-docker network inspect "$SHELL_NETWORK" >/dev/null 2>&1 || docker network create "$SHELL_NETWORK" >/dev/null
+# Create the dedicated egress-only network with inter-container communication disabled.
+if docker network inspect "$SHELL_NETWORK" >/dev/null 2>&1; then
+  ICC="$(docker network inspect "$SHELL_NETWORK" --format '{{index .Options "com.docker.network.bridge.enable_icc"}}' 2>/dev/null || true)"
+  if [[ "$ICC" != "false" ]]; then
+    docker network rm "$SHELL_NETWORK" >/dev/null
+    docker network create --driver bridge --opt com.docker.network.bridge.enable_icc=false "$SHELL_NETWORK" >/dev/null
+  fi
+else
+  docker network create --driver bridge --opt com.docker.network.bridge.enable_icc=false "$SHELL_NETWORK" >/dev/null
+fi
 
 APP_SUBNET=""
 for _ in $(seq 1 60); do
