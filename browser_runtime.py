@@ -65,7 +65,16 @@ async def press(project_id: str, data_dir: Path, selector: str, key: str):
 
 async def screenshot(project_id: str, data_dir: Path):
     page = await page_for(project_id, data_dir)
-    folder = data_dir / "workspaces" / project_id / ".skysource" / "screenshots"
+    # Keep screenshots inside the same agent-scoped workspace as its files.
+    if "--" in project_id:
+        workspace_id, agent_id = project_id.split("--", 1)
+        if agent_id == "default-" + workspace_id:
+            workspace = data_dir / "workspaces" / workspace_id
+        else:
+            workspace = data_dir / "agent-workspaces" / workspace_id / agent_id
+    else:
+        workspace = data_dir / "workspaces" / project_id
+    folder = workspace / ".skysource" / "screenshots"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "latest.png"
     await page.screenshot(path=str(path), full_page=False)
