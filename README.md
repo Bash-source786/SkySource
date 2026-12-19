@@ -121,12 +121,17 @@ The private API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects 
 | `SUPABASE_URL` | Supabase project URL; set with the publishable key to enable account mode |
 | `SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key used to validate account sessions |
 | `CREDENTIAL_ENCRYPTION_KEY` | Optional Fernet key for provider credentials; if omitted, a 0600 key is generated in persistent `DATA_DIR` |
+| `SKYSOURCE_SANDBOX_ENABLED` | Set `true` after building the per-agent sandbox image and mounting the Docker socket |
+| `SKYSOURCE_SANDBOX_IMAGE` | Isolated agent image (default `skysource-agent-sandbox:latest`) |
+| `SKYSOURCE_DOCKER_NETWORK` | Internal Compose network used only by the isolated browser container |
+| `SKYSOURCE_HOST_DATA_DIR` | Absolute host path to the persistent data folder, required for Docker bind mounts |
+| `DOCKER_GID` | Host Docker socket group ID added to the backend container |
 
 ## Security
 
 SkySource can execute shell commands and operate authenticated browser sessions. Run it on a dedicated machine or in the supplied container, keep shell approvals enabled, back up persistent data and never mount sensitive host paths into the agent workspace. Do not enable automatic shell approval on an internet-exposed service.
 
-Account mode now validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider API key at rest. The encryption key is stored separately in the persistent data directory; back up that key with the database or saved credentials cannot be recovered. **Cloud-account users currently cannot use terminal or remote-browser execution**: those operations are deliberately fail-closed until per-agent OS/container isolation is completed. Local private mode retains the full single-owner terminal/browser runtime. Do not expose this host as a public multi-user computer-use service yet; resource quotas, durable multi-user task orchestration, per-agent browser isolation and production deployment checks remain outstanding.
+Account mode validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider API key at rest. The encryption key is stored separately in the persistent data directory; back it up with the database or saved credentials cannot be recovered. With `SKYSOURCE_SANDBOX_ENABLED=true`, cloud-account terminal commands run in per-agent containers with no network, while browser automation runs in a separate per-agent browser container with a dedicated profile and no published host port. Both have resource limits and no Docker socket. The backend's Docker socket is a privileged host capability, so keep the backend patched and never expose its internal port. Cloud mode is still capacity-limited (four concurrent runs globally, two per account on the free-host profile). Local private mode remains a trusted single-owner runtime.
 
 ### Experimental free cloud VM option
 
