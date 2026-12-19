@@ -157,6 +157,13 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
     assert user_b.get(f"/api/agents/{pid}").status_code == 404
     assert user_b.get(f"/api/projects/{pid}/tasks").status_code == 404
     assert user_b.post(f"/api/tasks/not-a-task/cancel").status_code == 404
+    for index in range(4):
+        assert user_a.post("/api/projects", json={"name": f"Extra {index}"}).status_code == 200
+    assert user_a.post("/api/projects", json={"name": "Over quota"}).status_code == 429
+    for index in range(4):
+        response = user_a.post("/api/agents", json={"project_id": pid, "name": f"Agent {index}", "instructions": "Specialist"})
+        assert response.status_code == 200
+    assert user_a.post("/api/agents", json={"project_id": pid, "name": "Over quota", "instructions": "Specialist"}).status_code == 429
 
     user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key"})
     user_b.put("/api/settings", json={"model": "user-b-model", "api_key": "user-b-secret-key"})
