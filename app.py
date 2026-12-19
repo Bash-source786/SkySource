@@ -64,9 +64,12 @@ def init():
             (WORKSPACES/pid).mkdir(exist_ok=True)
         task_columns=[r["name"] for r in c.execute("PRAGMA table_info(tasks)").fetchall()]
         if "agent_id" not in task_columns: c.execute("ALTER TABLE tasks ADD COLUMN agent_id TEXT")
+        message_columns=[r["name"] for r in c.execute("PRAGMA table_info(messages)").fetchall()]
+        if "agent_id" not in message_columns: c.execute("ALTER TABLE messages ADD COLUMN agent_id TEXT")
         for project in c.execute("SELECT id FROM projects").fetchall():
             if not c.execute("SELECT 1 FROM agents WHERE project_id=? LIMIT 1",(project["id"],)).fetchone():
                 c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",("default-"+project["id"],project["id"],"Assistant","A capable general-purpose assistant. Be proactive, complete tasks end-to-end, and report verified results.",now()))
+            c.execute("UPDATE messages SET agent_id=? WHERE project_id=? AND agent_id IS NULL",("default-"+project["id"],project["id"]))
 init()
 
 def setting(k, default=""):
