@@ -201,7 +201,7 @@ async def terminal(x:TerminalIn):
     except asyncio.TimeoutError:
         proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
     result=output.decode(errors="replace")[-16000:]
-    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":agent_workspace(x.project_id,x.agent_id).name if x.agent_id else None})
+    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":x.agent_id or "default-"+x.project_id})
     return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
