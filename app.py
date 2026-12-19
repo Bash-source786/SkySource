@@ -23,14 +23,14 @@ async def access_control(request:Request, call_next):
     # The backend can execute shell commands and control a browser. Never leave
     # those capabilities anonymously reachable when an operator forgets a secret.
     if request.url.path.startswith("/api/") and request.url.path != "/api/health":
-        if not ACCESS_TOKEN:
+        if len(ACCESS_TOKEN) < 32:
             return JSONResponse(
-                {"detail":"Backend authentication is not configured. Set SKYSOURCE_ACCESS_TOKEN before using the API."},
+                {"detail":"Backend authentication is not configured securely. Set SKYSOURCE_ACCESS_TOKEN to a random value of at least 32 characters."},
                 status_code=503,
             )
         supplied = request.headers.get("authorization", "")
         expected = "Bearer " + ACCESS_TOKEN
-        if not secrets.compare_digest(supplied, expected):
+        if not secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             return JSONResponse({"detail":"Authentication required."},status_code=401)
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
@@ -307,9 +307,9 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
 @app.websocket("/ws/{pid}")
 async def websocket(ws:WebSocket,pid:str):
     supplied = ws.query_params.get("token", "")
-    if not ACCESS_TOKEN:
-        await ws.close(code=1011, reason="Backend authentication is not configured."); return
-    if not secrets.compare_digest(supplied, ACCESS_TOKEN):
+    if len(ACCESS_TOKEN) < 32:
+        await ws.close(code=1011, reason="Backend authentication is not configured securely."); return
+    if not secrets.compare_digest(supplied.encode("utf-8"), ACCESS_TOKEN.encode("utf-8")):
         await ws.close(code=4401); return
     workspace(pid); await ws.accept(); SOCKETS.setdefault(pid,set()).add(ws)
     try:
