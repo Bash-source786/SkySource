@@ -63,7 +63,7 @@ async def main():
                 tablet = await browser.new_page(viewport={"width": 768, "height": 1024}, device_scale_factor=2, is_mobile=True, has_touch=True)
                 await tablet.add_init_script(f"sessionStorage.setItem('skysource_token', '{token}')")
                 await tablet.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
-                await tablet.wait_for_selector("#mobileWorkspace option", timeout=20000)
+                await tablet.wait_for_selector("#mobileWorkspace option", state="attached", timeout=20000)
                 assert await tablet.locator("#mobileWorkspace").is_visible()
                 assert await tablet.locator("#mobileNewProject").is_visible()
                 assert await tablet.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Tablet layout overflows horizontally"
