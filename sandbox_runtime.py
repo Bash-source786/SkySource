@@ -17,6 +17,7 @@ from docker.errors import APIError, ImageNotFound, NotFound
 
 IMAGE = os.getenv("SKYSOURCE_SANDBOX_IMAGE", "skysource-agent-sandbox:latest")
 NETWORK = os.getenv("SKYSOURCE_DOCKER_NETWORK", "skysource_default")
+SHELL_NETWORK = os.getenv("SKYSOURCE_SHELL_NETWORK", "skysource-agent-egress")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data")).resolve()
 HOST_DATA_DIR = os.getenv("SKYSOURCE_HOST_DATA_DIR", "").strip()
 _lock = threading.RLock()
@@ -96,7 +97,11 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
             )
             if kind == "shell":
                 options["command"] = ["sleep", "infinity"]
-                options["network_mode"] = "none"
+                try:
+                    client.networks.get(SHELL_NETWORK)
+                except NotFound:
+                    client.networks.create(name=SHELL_NETWORK, driver="bridge")
+                options["network"] = SHELL_NETWORK
             else:
                 options["command"] = ["python", "/opt/skysource-agent/server.py"]
                 options["network"] = NETWORK
