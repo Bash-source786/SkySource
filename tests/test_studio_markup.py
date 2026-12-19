@@ -48,6 +48,7 @@ class StudioMarkupTests(unittest.TestCase):
     def test_cloud_account_controls_are_in_parent_document(self):
         self.assertIn("accountModal", self.parser.ids)
         self.assertIn("accountOpen", self.parser.ids)
+        self.assertIn("installApp", self.parser.ids)
         self.assertIn("agentNameInput", self.parser.ids)
         self.assertIn("agentInstructionsInput", self.parser.ids)
         self.assertIn("agentMemoryInput", self.parser.ids)
