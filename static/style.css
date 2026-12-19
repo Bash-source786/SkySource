@@ -28,3 +28,10 @@
   #settingsBtnMobile{font-size:15px;margin:0}
   #themeBtn{font-size:15px;margin:0}
 }
+
+@media(min-width:701px) and (max-width:900px){
+  .mobile-workspace-controls{display:flex;align-items:center;gap:6px;margin-top:4px}
+  .mobile-workspace-controls select{min-width:130px;background:#151b25;color:#dce3ee;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:11px}
+  .mobile-workspace-controls button{background:#202d1b;color:var(--accent);border:1px solid #445a36;border-radius:6px;padding:4px 9px;font-size:13px;cursor:pointer}
+  header{height:76px}
+}
