@@ -12,7 +12,8 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
 WORKSPACES = DATA / "workspaces"
-DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok=True)
+AGENT_WORKSPACES = DATA / "agent-workspaces"
+DATA.mkdir(parents=True, exist_ok=True); WORKSPACES.mkdir(parents=True, exist_ok=True); AGENT_WORKSPACES.mkdir(parents=True, exist_ok=True)
 DB = DATA / "skysource.db"
 app = FastAPI(title="SkySource", version="0.1.0")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
@@ -96,8 +97,8 @@ def agent_workspace(pid, aid=None):
     resolved_aid=resolve_agent_id(pid,aid)
     # Keep the original default-agent path intact for existing local projects.
     if resolved_aid == "default-"+pid: return root
-    p=(root/"agents"/resolved_aid).resolve()
-    if root not in p.parents: raise HTTPException(400,"Invalid agent workspace")
+    p=(AGENT_WORKSPACES/pid/resolved_aid).resolve()
+    if AGENT_WORKSPACES.resolve() not in p.parents: raise HTTPException(400,"Invalid agent workspace")
     p.mkdir(parents=True,exist_ok=True)
     return p
 def safe_path(pid, rel, aid=None):
