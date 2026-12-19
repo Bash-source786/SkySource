@@ -22,9 +22,9 @@ Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop
 
 ## Self-hosted full runtime
 
-The Docker runtime below runs SkySource, a terminal, Playwright browser, persistent files and local Ollama inference together on one machine. It is a single-owner installation, not a public multi-tenant service. It is the option for users who need a real terminal and browser controlled by the agent without relying on hosted model inference.
+The Docker runtime below runs SkySource, a terminal, Playwright browser, persistent files and local Ollama inference together on one machine. Private local mode is single-owner. The Oracle deployment enables Supabase account mode and per-agent Docker isolation for public sign-up on one shared host.
 
-Each agent has its own application-level workspace, terminal working directory, browser profile and conversation history. The default agent keeps the original workspace path so existing projects remain compatible. These are separate directories and browser profiles on the same host, **not separate virtual machines or security boundaries**.
+In account mode, projects and settings are owner-scoped, provider/GitHub credentials are encrypted at rest, and each agent receives a separate resource-limited shell container and browser container/profile. The whole service still shares one VM and its finite resources; it is not high availability.
 
 ## Quick start (Docker - recommended for the full local runtime)
 
@@ -107,7 +107,7 @@ For private remote access without opening a public port:
 
 Tailscale Serve makes the local web app available only to devices/users allowed by your tailnet; it does not make SkySource a public website. It proxies to the loopback-bound app and supplies HTTPS. See the [official Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve).
 
-The private API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects requests without the matching bearer token. For account-based deployments, set both `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; every protected HTTP and WebSocket request is then checked against Supabase Auth, and project/workspace/settings access is scoped to the authenticated user. The legacy shared token is not accepted as a bypass in account mode.
+The private local API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects requests without the matching bearer token. The Oracle bootstrap enables Supabase account mode; protected HTTP and WebSocket requests are checked against Supabase Auth, project/workspace/settings access is owner-scoped, and the shared token is not accepted as a bypass in account mode. Public account mode requires the sandbox image and current host egress-firewall readiness marker; shell/browser actions fail closed if either is unavailable.
 
 ## Environment variables
 
