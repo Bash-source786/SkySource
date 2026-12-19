@@ -3,6 +3,8 @@ set -euo pipefail
 
 APP_NETWORK="${SKYSOURCE_DOCKER_NETWORK:-skysource_default}"
 SHELL_NETWORK="${SKYSOURCE_SHELL_NETWORK:-skysource-agent-egress}"
+READY_FILE="/opt/skysource/data/.egress-guard-ready"
+rm -f "$READY_FILE"
 
 # Create the dedicated egress-only network if it does not exist.
 docker network inspect "$SHELL_NETWORK" >/dev/null 2>&1 || docker network create "$SHELL_NETWORK" >/dev/null
@@ -31,3 +33,6 @@ iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 172.16.0.0/12 -j DROP
 iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 192.168.0.0/16 -j DROP
 iptables -A SKYSOURCE-EGRESS -j RETURN
 iptables -C DOCKER-USER -j SKYSOURCE-EGRESS 2>/dev/null || iptables -I DOCKER-USER 1 -j SKYSOURCE-EGRESS
+install -d -o 10001 -g 10001 -m 0750 /opt/skysource/data
+touch "$READY_FILE"
+chmod 0644 "$READY_FILE"
