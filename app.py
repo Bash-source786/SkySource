@@ -469,7 +469,11 @@ async def wait_for_shell_approval(pid,aid,command,task_id=None):
                 payload=json.loads(current["data"])
                 if payload.get("decision")=="pending":
                     payload["decision"]="expired"
-                    c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(payload),eid))
+                    c.execute(
+                        "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+                        "AND json_extract(data, '$.decision')='pending'",
+                        (json.dumps(payload),eid),
+                    )
         return False
     except asyncio.CancelledError:
         APPROVALS.pop(eid,None)
@@ -479,7 +483,11 @@ async def wait_for_shell_approval(pid,aid,command,task_id=None):
                 payload=json.loads(current["data"])
                 if payload.get("decision")=="pending":
                     payload["decision"]="cancelled"
-                    c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(payload),eid))
+                    c.execute(
+                        "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+                        "AND json_extract(data, '$.decision')='pending'",
+                        (json.dumps(payload),eid),
+                    )
         raise
 
 TOOLS=[
