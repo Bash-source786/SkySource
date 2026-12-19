@@ -306,12 +306,13 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
 
 @app.websocket("/ws/{pid}")
 async def websocket(ws:WebSocket,pid:str):
-    supplied = ws.query_params.get("token", "")
+    protocols = [part.strip() for part in ws.headers.get("sec-websocket-protocol", "").split(",")]
+    supplied = next((part[len("bearer."): ] for part in protocols if part.startswith("bearer.")), "")
     if len(ACCESS_TOKEN) < 32:
         await ws.close(code=1011, reason="Backend authentication is not configured securely."); return
     if not secrets.compare_digest(supplied.encode("utf-8"), ACCESS_TOKEN.encode("utf-8")):
         await ws.close(code=4401); return
-    workspace(pid); await ws.accept(); SOCKETS.setdefault(pid,set()).add(ws)
+    workspace(pid); await ws.accept(subprotocol="skysource"); SOCKETS.setdefault(pid,set()).add(ws)
     try:
         while True: await ws.receive_text()
     except WebSocketDisconnect: SOCKETS[pid].discard(ws)
