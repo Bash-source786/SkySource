@@ -19,8 +19,8 @@ fi
 
 read -rsp "DuckDNS token: " TOKEN
 printf '\n'
-if [[ -z "$TOKEN" ]]; then
-  echo "A DuckDNS token is required." >&2
+if [[ ! "$TOKEN" =~ ^[A-Fa-f0-9-]{20,64}$ ]]; then
+  echo "The DuckDNS token format is invalid." >&2
   exit 1
 fi
 
