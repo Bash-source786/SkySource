@@ -238,6 +238,11 @@ async def projects():
     return [dict(x) for x in rows]
 @app.post("/api/projects")
 async def create_project(x:ProjectIn):
+    owner_id = OWNER_ID.get()
+    if owner_id:
+        with db() as c: count = c.execute("SELECT COUNT(*) FROM projects WHERE owner_id=?", (owner_id,)).fetchone()[0]
+        if count >= 5: raise HTTPException(429, "Each account can create up to five workspaces on the free host.")
+    if not x.name.strip() or len(x.name) > 80: raise HTTPException(400, "Workspace name must be 1–80 characters.")
     pid=uuid.uuid4().hex[:12]
     with db() as c:
         c.execute("INSERT INTO projects(id,name,created,owner_id) VALUES(?,?,?,?)",(pid,x.name,now(),OWNER_ID.get()))
@@ -251,7 +256,13 @@ async def get_agents(pid:str):
 @app.post("/api/agents")
 async def create_agent(x:AgentIn):
     workspace(x.project_id)
-    if not x.name.strip() or not x.instructions.strip(): raise HTTPException(400,"Agent name and instructions are required.")
+    if not x.name.strip() or not x.instructions.strip() or len(x.name) > 80 or len(x.instructions) > 4000: raise HTTPException(400,"Agent name and instructions are required and must fit the size limits.")
+    owner_id = OWNER_ID.get()
+    if owner_id:
+        with db() as c:
+            project_count = c.execute("SELECT COUNT(*) FROM agents WHERE project_id=?", (x.project_id,)).fetchone()[0]
+            owner_count = c.execute("SELECT COUNT(*) FROM agents JOIN projects ON projects.id=agents.project_id WHERE projects.owner_id=?", (owner_id,)).fetchone()[0]
+        if project_count >= 5 or owner_count >= 20: raise HTTPException(429, "Each account can create up to 20 agents, with five per workspace, on the free host.")
     aid=uuid.uuid4().hex[:12]
     with db() as c: c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",(aid,x.project_id,x.name.strip(),x.instructions.strip(),now()))
     return {"id":aid,"name":x.name}
@@ -458,7 +469,15 @@ async def call_tool(pid,tid,aid,name,args):
         if not p.exists(): return "File not found"
         return p.read_text()[:30000]
     if name=="write_file":
-        p=safe_path(pid,args["path"],aid); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(args["content"])
+        content = args["content"]
+        encoded_size = len(content.encode("utf-8"))
+        if encoded_size > 1_000_000: return "A single file is limited to 1 MB."
+        p=safe_path(pid,args["path"],aid)
+        if OWNER_ID.get():
+            root = agent_workspace(pid, aid)
+            used = sum(item.stat().st_size for item in root.rglob("*") if item.is_file() and not item.is_symlink())
+            if used + encoded_size > 100 * 1024 * 1024: return "This agent workspace has reached its 100 MB file quota."
+        p.parent.mkdir(parents=True,exist_ok=True); p.write_text(content)
         await event(pid,"file_changed",{"path":args["path"]},tid); return "File saved"
     if name=="list_files":
         p=safe_path(pid,args.get("path",""),aid); return json.dumps([{"name":x.name,"directory":x.is_dir()} for x in sorted(p.iterdir())][:200])
