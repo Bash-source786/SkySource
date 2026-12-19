@@ -78,7 +78,7 @@
     if (!client) throw new Error("Account service could not load.");
     client.auth.onAuthStateChange((event, next) => {
       session = next || null; render();
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "INITIAL_SESSION") {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
         window.dispatchEvent(new CustomEvent("skysource:session", { detail: { signedIn: !!session } }));
       }
     });
