@@ -158,7 +158,14 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
     assert user_b.get(f"/api/projects/{pid}/tasks").status_code == 404
     assert user_b.post(f"/api/tasks/not-a-task/cancel").status_code == 404
 
-    user_a.put("/api/settings", json={"model": "user-a-model"})
-    user_b.put("/api/settings", json={"model": "user-b-model"})
+    user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key"})
+    user_b.put("/api/settings", json={"model": "user-b-model", "api_key": "user-b-secret-key"})
     assert user_a.get("/api/settings").json()["model"] == "user-a-model"
     assert user_b.get("/api/settings").json()["model"] == "user-b-model"
+    assert user_a.get("/api/settings").json()["has_key"] is True
+    assert user_b.get("/api/settings").json()["has_key"] is True
+    with db() as conn:
+        encrypted = conn.execute("SELECT value FROM user_settings WHERE owner_id=? AND key='api_key'", ("user-a",)).fetchone()["value"]
+    assert encrypted.startswith("enc:v1:")
+    assert "user-a-secret-key" not in encrypted
+    assert user_a.post("/api/terminal", json={"project_id": pid, "command": "id"}).status_code == 503
