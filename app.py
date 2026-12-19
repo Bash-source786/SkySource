@@ -81,17 +81,22 @@ def workspace(pid):
     with db() as c: ok=c.execute("SELECT 1 FROM projects WHERE id=?",(pid,)).fetchone()
     if not ok: raise HTTPException(404,"Workspace not found")
     p=(WORKSPACES/pid).resolve(); p.mkdir(parents=True,exist_ok=True); return p
-def agent_workspace(pid, aid=None):
-    root=workspace(pid)
+def resolve_agent_id(pid, aid=None):
+    workspace(pid)
     with db() as c:
         if aid:
             agent=c.execute("SELECT id FROM agents WHERE id=? AND project_id=?",(aid,pid)).fetchone()
         else:
             agent=c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(pid,)).fetchone()
     if not agent: raise HTTPException(404,"Agent not found in this workspace")
+    return agent["id"]
+
+def agent_workspace(pid, aid=None):
+    root=workspace(pid)
+    resolved_aid=resolve_agent_id(pid,aid)
     # Keep the original default-agent path intact for existing local projects.
-    if agent["id"] == "default-"+pid: return root
-    p=(root/"agents"/agent["id"]).resolve()
+    if resolved_aid == "default-"+pid: return root
+    p=(root/"agents"/resolved_aid).resolve()
     if root not in p.parents: raise HTTPException(400,"Invalid agent workspace")
     p.mkdir(parents=True,exist_ok=True)
     return p
@@ -194,14 +199,15 @@ async def chat(x:ChatIn):
     return {"task_id":tid,"status":"queued"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
-    root=agent_workspace(x.project_id,x.agent_id)
+    aid=resolve_agent_id(x.project_id,x.agent_id)
+    root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
     proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
     try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
     except asyncio.TimeoutError:
         proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
     result=output.decode(errors="replace")[-16000:]
-    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":x.agent_id or "default-"+x.project_id})
+    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":aid})
     return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
@@ -358,7 +364,7 @@ async def websocket(ws:WebSocket,pid:str):
 
 def browser_agent_key(pid, aid):
     agent_workspace(pid,aid)
-    return pid+"--"+aid
+    return pid+"--"+resolve_agent_id(pid,aid)
 
 @app.post("/api/browser/{pid}/navigate")
 async def browser_navigate_api(pid:str,x:BrowserNavigateIn,agent_id:str|None=None):
