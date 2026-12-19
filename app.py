@@ -155,9 +155,14 @@ async def put_settings(x:SettingsIn):
     for k,v in x.model_dump(exclude_none=True).items(): save_setting(k,str(v).lower() if isinstance(v,bool) else v)
     return await get_settings()
 @app.get("/api/projects/{pid}/messages")
-async def messages(pid:str):
-    workspace(pid)
-    with db() as c: rows=c.execute("SELECT role,content,created FROM messages WHERE project_id=? ORDER BY created",(pid,)).fetchall()
+async def messages(pid:str,agent_id:str|None=None):
+    agent_workspace(pid,agent_id)
+    with db() as c:
+        if agent_id:
+            rows=c.execute("SELECT role,content,created FROM messages WHERE project_id=? AND agent_id=? ORDER BY created",(pid,agent_id)).fetchall()
+        else:
+            aid=c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(pid,)).fetchone()["id"]
+            rows=c.execute("SELECT role,content,created FROM messages WHERE project_id=? AND agent_id=? ORDER BY created",(pid,aid)).fetchall()
     return [dict(x) for x in rows]
 @app.get("/api/projects/{pid}/events")
 async def events(pid:str,after:int=0):
@@ -179,7 +184,7 @@ async def chat(x:ChatIn):
         aid=agent["id"]
     tid=uuid.uuid4().hex
     with db() as c:
-        c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now()))
+        c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
         c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
     RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
@@ -282,7 +287,7 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
     try:
         with db() as c:
             c.execute("UPDATE tasks SET status='running',updated=? WHERE id=?",(now(),tid))
-            rows=c.execute("SELECT role,content FROM messages WHERE project_id=? ORDER BY created DESC LIMIT 24",(pid,)).fetchall()
+            rows=c.execute("SELECT role,content FROM messages WHERE project_id=? AND agent_id=? ORDER BY created DESC LIMIT 24",(pid,aid)).fetchall()
             agent=c.execute("SELECT name,instructions FROM agents WHERE id=? AND project_id=?",(aid,pid)).fetchone()
             memories=c.execute("SELECT content FROM memories WHERE project_id=? AND agent_id=? ORDER BY created DESC LIMIT 30",(pid,aid)).fetchall()
         agent_context=f"\\nYour agent identity: {agent['name']}. Role instructions: {agent['instructions']}" if agent else ""
@@ -302,7 +307,7 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
                 response.raise_for_status(); msg=response.json()["choices"][0]["message"]
                 history.append(msg)
                 if msg.get("content"):
-                    with db() as c: c.execute("INSERT INTO messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,pid,"assistant",msg["content"],now()))
+                    with db() as c: c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,pid,"assistant",msg["content"],now(),aid))
                     await event(pid,"assistant_message",{"content":msg["content"]},tid)
                 calls=msg.get("tool_calls") or []
                 if not calls: break
