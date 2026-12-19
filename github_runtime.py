@@ -28,6 +28,20 @@ def _headers(token: str = ""):
         headers["Authorization"] = "Bearer " + token
     return headers
 
+async def _archive_bytes(client: httpx.AsyncClient, url: str, headers: dict):
+    async with client.stream("GET", url, headers=headers) as response:
+        if response.status_code in {301, 302, 303, 307, 308}:
+            return None, response.headers.get("location", "")
+        if response.status_code >= 400:
+            await response.aread()
+            raise _error(response)
+        data = bytearray()
+        async for chunk in response.aiter_bytes():
+            data.extend(chunk)
+            if len(data) > 25 * 1024 * 1024:
+                raise RuntimeError("Repository archive exceeds the 25 MB download limit.")
+        return bytes(data), ""
+
 def _error(response: httpx.Response) -> RuntimeError:
     try:
         message = response.json().get("message", "GitHub request failed.")
@@ -48,17 +62,15 @@ async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str
         branch = ref.strip() or info.json().get("default_branch", "main")
         if not branch or len(branch) > 200:
             raise ValueError("Invalid branch or tag name.")
-        archive = await client.get(f"{API}/repos/{repo}/zipball/{quote(branch, safe='')}", headers=headers)
-        if archive.status_code in {301, 302, 303, 307, 308}:
-            location = archive.headers.get("location", "")
+        archive_url = f"{API}/repos/{repo}/zipball/{quote(branch, safe='')}"
+        archive_data, location = await _archive_bytes(client, archive_url, headers)
+        if location:
             parsed = urlparse(location)
             if parsed.scheme != "https" or parsed.hostname != "codeload.github.com":
                 raise RuntimeError("GitHub returned an unexpected archive host.")
-            archive = await client.get(location, headers=_headers())
-        if archive.status_code >= 400:
-            raise _error(archive)
-        if len(archive.content) > 25 * 1024 * 1024:
-            raise RuntimeError("Repository archive exceeds the 25 MB download limit.")
+            archive_data, second_location = await _archive_bytes(client, location, _headers())
+            if second_location:
+                raise RuntimeError("GitHub archive redirected more than once.")
     root.mkdir(parents=True, exist_ok=True)
     repo_dir = (root / repo.split("/", 1)[1]).resolve()
     if not repo_dir.is_relative_to(root):
@@ -66,7 +78,7 @@ async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str
     repo_dir.mkdir(parents=True, exist_ok=True)
     count = 0
     total = 0
-    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+    with zipfile.ZipFile(io.BytesIO(archive_data)) as bundle:
         members = bundle.infolist()
         if len(members) > 1500:
             raise RuntimeError("Repository contains too many files.")
