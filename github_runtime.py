@@ -37,6 +37,9 @@ def _error(response: httpx.Response) -> RuntimeError:
 
 async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str = "", destination: str = "repos"):
     repo = _repo(repo)
+    root = (workspace / destination).resolve()
+    if not root.is_relative_to(workspace.resolve()):
+        raise ValueError("Repository destination must stay inside the agent workspace.")
     headers = _headers(token)
     async with httpx.AsyncClient(timeout=60, trust_env=False, follow_redirects=False) as client:
         info = await client.get(f"{API}/repos/{repo}", headers=headers)
@@ -56,9 +59,6 @@ async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str
             raise _error(archive)
         if len(archive.content) > 25 * 1024 * 1024:
             raise RuntimeError("Repository archive exceeds the 25 MB download limit.")
-    root = (workspace / destination).resolve()
-    if not root.is_relative_to(workspace.resolve()):
-        raise ValueError("Repository destination must stay inside the agent workspace.")
     root.mkdir(parents=True, exist_ok=True)
     repo_dir = (root / repo.split("/", 1)[1]).resolve()
     if not repo_dir.is_relative_to(root):
