@@ -1,0 +1,17 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    network_mode: host
+    environment:
+      SKYSOURCE_DOMAIN: ${SKYSOURCE_DOMAIN:-skysource.duckdns.org}
+    volumes:
+      - ./deploy/oracle/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    depends_on:
+      - skysource
+
+volumes:
+  caddy_data:
+  caddy_config:
