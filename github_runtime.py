@@ -14,8 +14,8 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
 def _repo(value: str) -> str:
     value = value.strip()
-    if not REPO_RE.fullmatch(value):
-        raise ValueError("Repository must use owner/name format.")
+    if not REPO_RE.fullmatch(value) or any(part in {".", ".."} for part in value.split("/", 1)):
+        raise ValueError("Repository must use a valid owner/name format.")
     return value
 
 def _headers(token: str = ""):
