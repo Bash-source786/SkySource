@@ -277,7 +277,7 @@ async def get_settings():
 def validate_cloud_model_endpoint(value: str):
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower().rstrip(".")
-    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise HTTPException(400, "Cloud model endpoints must use HTTPS and cannot include embedded credentials.")
     if host in {"localhost", "metadata.google.internal"} or host.endswith((".local", ".internal", ".localhost")):
         raise HTTPException(400, "Private and local network model endpoints are not allowed for cloud accounts.")
@@ -286,7 +286,7 @@ def validate_cloud_model_endpoint(value: str):
     except ValueError:
         try:
             addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)}
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise HTTPException(400, "The model endpoint hostname could not be resolved.") from exc
     if not addresses or any(not address.is_global for address in addresses):
         raise HTTPException(400, "The model endpoint must resolve only to public IP addresses.")
@@ -520,6 +520,7 @@ async def run_agent_inner(tid,pid,aid,prompt,model_override=None):
         history += [{"role":r["role"],"content":r["content"]} for r in reversed(rows)]
         await event(pid,"task_started",{"prompt":prompt},tid)
         base=setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")).rstrip("/")
+        if OWNER_ID.get() and base.startswith("https://"): validate_cloud_model_endpoint(base)
         model=model_override or setting("model",os.getenv("MODEL_NAME","qwen3:4b"))
         key=setting("api_key", "" if OWNER_ID.get() else os.getenv("MODEL_API_KEY",""))
         if not key and ("ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base):
