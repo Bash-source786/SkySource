@@ -169,3 +169,10 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
     assert encrypted.startswith("enc:v1:")
     assert "user-a-secret-key" not in encrypted
     assert user_a.post("/api/terminal", json={"project_id": pid, "command": "id"}).status_code == 503
+    assert user_a.put("/api/settings", json={"base_url": "https://127.0.0.1:8000/v1"}).status_code == 400
+    app_module.RUNNING_OWNER.update({"active-a": "user-a", "active-b": "user-a"})
+    try:
+        limited = user_a.post("/api/chat", json={"project_id": pid, "message": "must be rate limited"})
+        assert limited.status_code == 429
+    finally:
+        app_module.RUNNING_OWNER.clear()
