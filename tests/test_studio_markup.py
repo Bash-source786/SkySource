@@ -101,6 +101,8 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn("SkySource is offline", worker)
         self.assertIn("env(safe-area-inset-top)", css)
         self.assertIn("env(safe-area-inset-bottom)", css)
+        self.assertIn("max-height:calc(100dvh", css)
+        self.assertIn("-webkit-overflow-scrolling:touch", css)
 
 
 if __name__ == "__main__":
