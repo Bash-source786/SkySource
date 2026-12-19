@@ -110,7 +110,7 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
                 try:
                     client.networks.get(SHELL_NETWORK)
                 except NotFound:
-                    client.networks.create(name=SHELL_NETWORK, driver="bridge")
+                    client.networks.create(name=SHELL_NETWORK, driver="bridge", options={"com.docker.network.bridge.enable_icc": "false"})
                 options["network"] = SHELL_NETWORK
             else:
                 options["command"] = ["python", "/opt/skysource-agent/server.py"]
