@@ -332,36 +332,40 @@ async def websocket(ws:WebSocket,pid:str):
         while True: await ws.receive_text()
     except WebSocketDisconnect: SOCKETS[pid].discard(ws)
 
+def browser_agent_key(pid, aid):
+    agent_workspace(pid,aid)
+    return pid+"--"+aid
+
 @app.post("/api/browser/{pid}/navigate")
-async def browser_navigate_api(pid:str,x:BrowserNavigateIn):
-    workspace(pid)
-    try: return await browser_navigate(pid,DATA,x.url)
+async def browser_navigate_api(pid:str,x:BrowserNavigateIn,agent_id:str|None=None):
+    key=browser_agent_key(pid,agent_id)
+    try: return await browser_navigate(key,DATA,x.url)
     except Exception as e: raise HTTPException(400,str(e))
 @app.get("/api/browser/{pid}/state")
-async def browser_state(pid:str):
-    workspace(pid)
-    try: return await browser_snapshot(pid,DATA)
+async def browser_state(pid:str,agent_id:str|None=None):
+    key=browser_agent_key(pid,agent_id)
+    try: return await browser_snapshot(key,DATA)
     except Exception as e: return {"open":False,"error":str(e)}
 @app.get("/api/browser/{pid}/screenshot")
-async def browser_screenshot_file(pid:str):
-    workspace(pid)
-    try: path=await browser_screenshot(pid,DATA)
+async def browser_screenshot_file(pid:str,agent_id:str|None=None):
+    key=browser_agent_key(pid,agent_id)
+    try: path=await browser_screenshot(key,DATA)
     except Exception as e: raise HTTPException(409,str(e))
     return FileResponse(path,media_type="image/png",filename="browser.png")
 @app.get("/api/files/{pid}")
-async def list_workspace(pid:str,path:str=""):
-    p=safe_path(pid,path)
-    return [{"name":x.name,"path":str(x.relative_to(workspace(pid))),"directory":x.is_dir(),"size":x.stat().st_size if x.is_file() else 0} for x in sorted(p.iterdir()) if x.name not in {".git"}][:300]
+async def list_workspace(pid:str,path:str="",agent_id:str|None=None):
+    base=agent_workspace(pid,agent_id); p=safe_path(pid,path,agent_id)
+    return [{"name":x.name,"path":str(x.relative_to(base)),"directory":x.is_dir(),"size":x.stat().st_size if x.is_file() else 0} for x in sorted(p.iterdir()) if x.name not in {".git"}][:300]
 @app.get("/api/file/{pid}")
-async def get_file(pid:str,path:str):
-    p=safe_path(pid,path)
+async def get_file(pid:str,path:str,agent_id:str|None=None):
+    p=safe_path(pid,path,agent_id)
     if not p.is_file(): raise HTTPException(404,"File not found")
     if p.stat().st_size>500_000: raise HTTPException(413,"File too large")
     return {"path":path,"content":p.read_text(errors="replace")}
 @app.put("/api/file/{pid}")
-async def put_file(pid:str,body:dict):
-    p=safe_path(pid,body["path"]); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
-    await event(pid,"file_changed",{"path":body["path"]})
+async def put_file(pid:str,body:dict,agent_id:str|None=None):
+    p=safe_path(pid,body["path"],agent_id); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(body["content"])
+    await event(pid,"file_changed",{"path":body["path"],"agent_id":agent_id})
     return {"saved":True}
 @app.on_event("startup")
 async def resume_queued():
