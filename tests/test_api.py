@@ -63,3 +63,38 @@ def test_websocket_rejects_invalid_token():
             assert False, "unauthenticated websocket must be rejected"
     except WebSocketDisconnect as exc:
         assert exc.code == 4401
+
+def test_agents_have_separate_file_workspaces():
+    project = client.post("/api/projects", json={"name": "Isolation test"}).raise_for_status().json()
+    pid = project["id"]
+    default_agent = client.get(f"/api/agents/{pid}").raise_for_status().json()[0]["id"]
+    specialist = client.post("/api/agents", json={
+        "project_id": pid,
+        "name": "Builder",
+        "instructions": "Build software."
+    }).raise_for_status().json()["id"]
+
+    response = client.put(
+        f"/api/file/{pid}?agent_id={specialist}",
+        json={"path": "only-specialist.txt", "content": "private to this agent"},
+    )
+    assert response.status_code == 200
+
+    specialist_file = client.get(
+        f"/api/file/{pid}?path=only-specialist.txt&agent_id={specialist}"
+    )
+    assert specialist_file.status_code == 200
+    assert specialist_file.json()["content"] == "private to this agent"
+
+    default_file = client.get(
+        f"/api/file/{pid}?path=only-specialist.txt&agent_id={default_agent}"
+    )
+    assert default_file.status_code == 404
+
+    terminal = client.post("/api/terminal", json={
+        "project_id": pid,
+        "agent_id": specialist,
+        "command": "pwd",
+    })
+    assert terminal.status_code == 200
+    assert f"/agents/{specialist}" in terminal.json()["output"]
