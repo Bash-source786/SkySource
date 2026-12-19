@@ -145,6 +145,7 @@ def setting(k, default=""):
         else:
             r = c.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone()
     if not r:
+        if owner_id and k in {"api_key", "github_token"}: return default
         return os.getenv(k.upper(), default)
     value = r["value"]
     if k in {"api_key", "github_token"}:
@@ -276,7 +277,8 @@ async def get_memories(pid:str,aid:str):
     return [dict(x) for x in rows]
 @app.get("/api/settings")
 async def get_settings():
-    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"has_github_token":bool(setting("github_token","")),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+    key_default = "" if OWNER_ID.get() else os.getenv("MODEL_API_KEY", "")
+    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",key_default)),"has_github_token":bool(setting("github_token","")),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
 def validate_cloud_model_endpoint(value: str):
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower().rstrip(".")
