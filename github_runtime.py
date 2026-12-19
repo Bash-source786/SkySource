@@ -57,6 +57,8 @@ async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str
         if len(archive.content) > 25 * 1024 * 1024:
             raise RuntimeError("Repository archive exceeds the 25 MB download limit.")
     root = (workspace / destination).resolve()
+    if not root.is_relative_to(workspace.resolve()):
+        raise ValueError("Repository destination must stay inside the agent workspace.")
     root.mkdir(parents=True, exist_ok=True)
     repo_dir = (root / repo.split("/", 1)[1]).resolve()
     if not repo_dir.is_relative_to(root):
