@@ -1,0 +1,47 @@
+#cloud-config
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - docker.io
+  - docker-compose-v2
+
+write_files:
+  - path: /usr/local/sbin/skysource-first-boot
+    owner: root:root
+    permissions: '0750'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      install -d -m 0750 /opt/skysource
+      if [ ! -d /opt/skysource/.git ]; then
+        git clone --depth 1 https://github.com/Bash-source786/SkySource.git /opt/skysource
+      fi
+
+      cd /opt/skysource
+      if [ ! -f .env ]; then
+        TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+        cat > .env <<EOF
+      PORT=8000
+      DATA_DIR=./data
+      MODEL_BASE_URL=http://ollama:11434/v1
+      MODEL_NAME=qwen3:1.7b
+      MODEL_API_KEY=ollama
+      OLLAMA_MODEL=qwen3:1.7b
+      AUTO_APPROVE=false
+      SKYSOURCE_ACCESS_TOKEN=${TOKEN}
+      SKYSOURCE_DOMAIN=skysource.duckdns.org
+      EOF
+        chmod 0600 .env
+      fi
+
+      install -d -m 0750 data
+      docker compose -f docker-compose.yml up -d --build
+      echo "SkySource initialised. Run /opt/skysource/deploy/oracle/setup-duckdns.sh after SSH login to enable HTTPS."
+
+runcmd:
+  - [systemctl, enable, --now, docker]
+  - [/usr/local/sbin/skysource-first-boot]
