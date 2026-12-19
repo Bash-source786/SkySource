@@ -87,7 +87,7 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn('rel="apple-touch-icon"', html)
         self.assertIn('"display":"standalone"', manifest)
         self.assertIn('"start_url":"./"', manifest)
-        self.assertIn('./icons/icon-256.png', manifest)
+        self.assertIn('./icons/icon-192.png', manifest)
         self.assertIn("self.skipWaiting()", worker)
         self.assertIn("self.clients.claim()", worker)
         self.assertIn("request.mode==='navigate'", worker)
