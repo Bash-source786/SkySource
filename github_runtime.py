@@ -161,6 +161,28 @@ async def commit_files(workspace: Path, repo: str, token: str, branch: str, mess
             raise _error(update)
     return {"repository": repo, "branch": branch, "commit": commit.json()["sha"], "url": commit.json().get("html_url")}
 
+async def create_branch(repo: str, token: str, branch: str, base: str = "main"):
+    repo = _repo(repo)
+    if not token:
+        raise RuntimeError("Add a GitHub fine-grained token in SkySource settings before creating a branch.")
+    if not branch or len(branch) > 200 or branch.startswith("/") or ".." in branch or " " in branch:
+        raise ValueError("Invalid branch name.")
+    async with httpx.AsyncClient(timeout=30, trust_env=False, follow_redirects=False) as client:
+        base_ref = await client.get(
+            f"{API}/repos/{repo}/git/ref/heads/{quote(base, safe='/')}",
+            headers=_headers(token),
+        )
+        if base_ref.status_code >= 400:
+            raise _error(base_ref)
+        created = await client.post(
+            f"{API}/repos/{repo}/git/refs",
+            headers=_headers(token),
+            json={"ref": "refs/heads/" + branch, "sha": base_ref.json()["object"]["sha"]},
+        )
+        if created.status_code >= 400:
+            raise _error(created)
+    return {"repository": repo, "branch": branch, "created": True}
+
 async def create_pull_request(repo: str, token: str, head: str, base: str, title: str, body: str = ""):
     repo = _repo(repo)
     if not token:
