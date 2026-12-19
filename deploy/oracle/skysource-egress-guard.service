@@ -3,6 +3,7 @@ Description=Restrict outbound networking from SkySource agent shell containers
 Requires=docker.service
 After=docker.service
 PartOf=docker.service
+EnvironmentFile=-/opt/skysource/.env
 
 [Service]
 Type=oneshot
