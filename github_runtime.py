@@ -1,7 +1,6 @@
 """GitHub repository operations for a user's own workspace."""
 import base64
 import io
-import os
 import re
 import stat
 import zipfile
@@ -36,9 +35,8 @@ def _error(response: httpx.Response) -> RuntimeError:
         message = "GitHub request failed."
     return RuntimeError(f"GitHub API {response.status_code}: {message}")
 
-async def clone_repository(workspace: Path, repo: str, ref: str = "", destination: str = "repos"):
+async def clone_repository(workspace: Path, repo: str, token: str = "", ref: str = "", destination: str = "repos"):
     repo = _repo(repo)
-    token = os.getenv("_SKYSOURCE_GITHUB_TOKEN", "")
     headers = _headers(token)
     async with httpx.AsyncClient(timeout=60, trust_env=False, follow_redirects=False) as client:
         info = await client.get(f"{API}/repos/{repo}", headers=headers)
@@ -91,9 +89,8 @@ async def clone_repository(workspace: Path, repo: str, ref: str = "", destinatio
             count += 1
     return {"repository": repo, "branch": branch, "path": str(repo_dir.relative_to(workspace)), "files": count, "bytes": total}
 
-async def commit_files(workspace: Path, repo: str, branch: str, message: str, files: list[str], repo_path: str = "repos"):
+async def commit_files(workspace: Path, repo: str, token: str, branch: str, message: str, files: list[str], repo_path: str = "repos"):
     repo = _repo(repo)
-    token = os.getenv("_SKYSOURCE_GITHUB_TOKEN", "")
     if not token:
         raise RuntimeError("Add a GitHub fine-grained token in SkySource settings before pushing changes.")
     if not branch or len(branch) > 200 or not message.strip() or len(message) > 500:
@@ -162,9 +159,8 @@ async def commit_files(workspace: Path, repo: str, branch: str, message: str, fi
             raise _error(update)
     return {"repository": repo, "branch": branch, "commit": commit.json()["sha"], "url": commit.json().get("html_url")}
 
-async def create_pull_request(repo: str, head: str, base: str, title: str, body: str = ""):
+async def create_pull_request(repo: str, token: str, head: str, base: str, title: str, body: str = ""):
     repo = _repo(repo)
-    token = os.getenv("_SKYSOURCE_GITHUB_TOKEN", "")
     if not token:
         raise RuntimeError("Add a GitHub fine-grained token in SkySource settings before creating a pull request.")
     if not head or not base or not title.strip() or len(title) > 250 or len(body) > 5000:
