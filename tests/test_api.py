@@ -233,13 +233,44 @@ def test_github_repository_validation_and_workspace_boundary(tmp_path):
 def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
     import os
     import sandbox_runtime
+
+    class Network:
+        def __init__(self, subnet, icc=None):
+            self.attrs = {
+                "IPAM": {"Config": [{"Subnet": subnet}]},
+                "Options": {"com.docker.network.bridge.enable_icc": icc} if icc is not None else {},
+            }
+
+    class Networks:
+        def get(self, name):
+            return {
+                "skysource_default": Network("172.18.0.0/16"),
+                "skysource-agent-egress": Network("172.19.0.0/16", "false"),
+            }[name]
+
+    class Docker:
+        networks = Networks()
+
     monkeypatch.setenv("SKYSOURCE_SANDBOX_ENABLED", "true")
     monkeypatch.setenv("SKYSOURCE_EGRESS_GUARD_READY", "true")
     monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sandbox_runtime, "_client", lambda: Docker())
     assert sandbox_runtime.enabled() is False
     marker = tmp_path / ".egress-guard-ready"
-    marker.write_text("ready")
+    marker.write_text(
+        "app_network=skysource_default\\n"
+        "app_subnet=172.18.0.0/16\\n"
+        "shell_network=skysource-agent-egress\\n"
+        "shell_subnet=172.19.0.0/16\\n"
+    )
     assert sandbox_runtime.enabled() is True
+
+    # A recreated network with a different subnet or ICC enabled must fail
+    # closed rather than start an unprotected shell container.
+    original = Networks.get
+    monkeypatch.setattr(Networks, "get", lambda self, name: Network("172.20.0.0/16", "false") if name == "skysource-agent-egress" else original(self, name))
+    assert sandbox_runtime.enabled() is False
+    monkeypatch.setattr(Networks, "get", original)
     os.utime(marker, (1, 1))
     assert sandbox_runtime.enabled() is False
 
