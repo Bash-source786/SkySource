@@ -125,6 +125,10 @@ SkySource can execute shell commands and operate authenticated browser sessions.
 
 The current app is designed for one trusted owner per installation. Workspaces are organizational boundaries, not security boundaries between strangers. Do not run a public shared instance for untrusted users until per-user authentication, per-agent sandbox isolation, encrypted credential storage, audit controls and resource quotas are implemented.
 
+### Experimental free cloud VM option
+
+The [Oracle Always Free deployment path](./deploy/oracle/README.md) provides an ARM64 VM bootstrap, Docker runtime, DuckDNS hostname and automatic HTTPS. It is still a **single-owner private runtime**, not a public multi-user service. Oracle may reclaim idle free instances, and account verification may require a payment card. Do not upgrade the account or provision paid resources.
+
 ## Development
 
 ```bash
