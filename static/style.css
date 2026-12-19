@@ -4,3 +4,5 @@
 .accountbtn{background:#1a202b;border:1px solid #343d4c;border-radius:7px;color:#dce3ee;padding:7px 11px;font:inherit;font-size:11px;cursor:pointer}.auth-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}.auth-actions button:first-child{background:transparent;border:0;color:var(--accent);cursor:pointer;font-size:11px}.auth-actions .primary{width:auto;margin:0;min-width:110px}.auth-error{color:#ff8b8b;min-height:18px;font-size:11px}.auth-signout{margin-top:12px;background:transparent;border:1px solid var(--line);border-radius:6px;color:var(--muted);padding:8px 12px;cursor:pointer}
 
 .voice-controls{display:flex;align-items:center;gap:7px}.voicebtn{background:#171e29;color:#c5d0df;border:1px solid #303a49;border-radius:7px;padding:8px 10px;font-size:10px;cursor:pointer}.voicebtn[aria-pressed="true"],.voicebtn.listening{border-color:var(--accent);color:var(--accent)}@media(max-width:700px){.voice-controls{gap:5px}.voicebtn{padding:9px 8px;font-size:9px}}
+
+#teamRun{border-color:#445a36;background:#202d1b;color:var(--accent)}
