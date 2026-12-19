@@ -268,7 +268,7 @@ def test_approval_event_is_authorized_before_mutation(monkeypatch):
     assert denied.status_code == 404
     with db() as conn:
         payload = conn.execute("SELECT data FROM events WHERE id=?", (event_id,)).fetchone()["data"]
-    assert '"decision": "pending"' in payload
+    assert '"decision":"pending"' in payload
 
     approved = owner.post(f"/api/approvals/{event_id}", json={"approve": True})
     assert approved.status_code == 200
