@@ -9,7 +9,7 @@ const providerModels={
  "https://api.deepseek.com/v1":[["deepseek-chat","DeepSeek Chat"],["deepseek-reasoner","DeepSeek Reasoner"]],
  "https://api.together.xyz/v1":[["meta-llama/Llama-3.3-70B-Instruct-Turbo","Llama 3.3 70B"],["Qwen/Qwen3-235B-A22B-fp8-tput","Qwen3 235B"]]
 };
-function setModels(base,preferred){const list=providerModels[base]||[["gpt-4o-mini","GPT-4o mini"],["custom-model","Custom model"]];$("modelSelect").innerHTML="";list.forEach(([v,n])=>{const o=document.createElement("option");o.value=v;o.textContent=n;$("modelSelect").append(o)});if(preferred&&list.some(x=>x[0]===preferred))$("modelSelect").value=preferred;else $("modelSelect").value=list[0][0];localStorage.setItem("skysource_model",$("modelSelect").value)}
+function setModels(base,preferred){const list=[...(providerModels[base]||[["gpt-4o-mini","GPT-4o mini"],["custom-model","Custom model"]])];if(preferred&&!list.some(x=>x[0]===preferred))list.push([preferred,preferred+" · Custom"]);$("modelSelect").innerHTML="";list.forEach(([v,n])=>{const o=document.createElement("option");o.value=v;o.textContent=n;$("modelSelect").append(o)});$("modelSelect").value=preferred||list[0][0];localStorage.setItem("skysource_model",$("modelSelect").value)}
 
 async function accessToken(){return await window.SkySourceAuth?.getToken?.()||sessionStorage.getItem("skysource_token")||"";}
 async function api(url,opts={}){let headers={"Content-Type":"application/json",...(opts.headers||{})};const token=await accessToken();if(token)headers.Authorization="Bearer "+token;let r=await fetch(url,{...opts,headers});let d=await r.json().catch(()=>({detail:"Server returned an invalid response"}));if(r.status===401){window.SkySourceAuth?.open?.();throw Error(d.detail||"Sign in to continue.")}if(!r.ok)throw Error(d.detail||"Request failed");return d}
@@ -44,10 +44,10 @@ $("mobileNewProject").onclick=createProject;
 $("mobileWorkspace").onchange=()=>{const selected=projectsCache.find(p=>p.id===$("mobileWorkspace").value);if(selected)selectProject(selected.id,selected.name)};
 $("settingsBtn").onclick=async()=>{let s=await api("/api/settings");$("baseUrl").value=s.base_url;$("model").value=s.model;$("providerPreset").value=[...$("providerPreset").options].some(o=>o.value===s.base_url)?s.base_url:"custom";setModels(s.base_url,localStorage.getItem("skysource_model")||s.model);$("autoApprove").checked=s.auto_approve;$("apiKey").placeholder=s.has_key?"Saved key (leave blank to keep)":"Enter API key";$("githubToken").placeholder=s.has_github_token?"Saved GitHub token (leave blank to keep)":"Optional GitHub token";$("settings").classList.remove("hidden")};
 $("settingsBtnMobile").onclick=()=>$("settingsBtn").click();
-$("providerPreset").onchange=()=>{if($("providerPreset").value!=="custom"){$("baseUrl").value=$("providerPreset").value;setModels($("baseUrl").value)}};
-$("modelSelect").onchange=()=>localStorage.setItem("skysource_model",$("modelSelect").value);
+$("providerPreset").onchange=()=>{if($("providerPreset").value!=="custom"){$("baseUrl").value=$("providerPreset").value;setModels($("baseUrl").value);$("model").value=$("modelSelect").value}};
+$("modelSelect").onchange=()=>{localStorage.setItem("skysource_model",$("modelSelect").value);$("model").value=$("modelSelect").value};
 $("closeSettings").onclick=()=>$("settings").classList.add("hidden");
-$("saveSettings").onclick=async()=>{let d={base_url:$("baseUrl").value,model:$("model").value,auto_approve:$("autoApprove").checked};if($("apiKey").value)d.api_key=$("apiKey").value;if($("githubToken").value)d.github_token=$("githubToken").value;await api("/api/settings",{method:"PUT",body:JSON.stringify(d)});$("settings").classList.add("hidden");$("apiKey").value="";$("githubToken").value="";setModels($("baseUrl").value,$("modelSelect").value);activity("Settings saved","Provider configuration updated")};
+$("saveSettings").onclick=async()=>{let d={base_url:$("baseUrl").value.trim(),model:$("model").value.trim()||$("modelSelect").value,auto_approve:$("autoApprove").checked};if($("apiKey").value)d.api_key=$("apiKey").value;if($("githubToken").value)d.github_token=$("githubToken").value;try{await api("/api/settings",{method:"PUT",body:JSON.stringify(d)});$("settings").classList.add("hidden");$("apiKey").value="";$("githubToken").value="";setModels(d.base_url,d.model);activity("Settings saved","Provider configuration updated")}catch(e){activity("Settings could not be saved",e.message)}};
 $("themeBtn").onclick=()=>document.body.classList.toggle("light");
 
 let speakReplies=false,recognition=null,listening=false;
