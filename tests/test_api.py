@@ -257,12 +257,12 @@ def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox_runtime, "_client", lambda: Docker())
     assert sandbox_runtime.enabled() is False
     marker = tmp_path / ".egress-guard-ready"
-    marker.write_text(
-        "app_network=skysource_default\\n"
-        "app_subnet=172.18.0.0/16\\n"
-        "shell_network=skysource-agent-egress\\n"
-        "shell_subnet=172.19.0.0/16\\n"
-    )
+    marker.write_text("\\n".join([
+        "app_network=skysource_default",
+        "app_subnet=172.18.0.0/16",
+        "shell_network=skysource-agent-egress",
+        "shell_subnet=172.19.0.0/16",
+    ]) + "\\n")
     assert sandbox_runtime.enabled() is True
 
     # A recreated network with a different subnet or ICC enabled must fail
