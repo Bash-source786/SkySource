@@ -77,9 +77,13 @@ def _paths(workspace: Path):
         token = token_path.read_text().strip()
     else:
         token = secrets.token_urlsafe(32)
-        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as stream:
-            stream.write(token)
+        try:
+            fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as stream:
+                stream.write(token)
+        except FileExistsError:
+            # Another request for this agent created the token concurrently.
+            token = token_path.read_text().strip()
     if len(token) < 32:
         raise RuntimeError("The agent sandbox token is invalid.")
     return host_workspace, token
