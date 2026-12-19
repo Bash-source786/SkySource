@@ -111,3 +111,10 @@ Deno.test("A recent snapshot never clears a newer pending checkpoint", async () 
   assertStringIncludes(source, "if (sandbox.status === \"SLEEPING\")");
   assertStringIncludes(source, "await sandbox.heartbeat()");
 });
+
+
+Deno.test("Railway sandbox feature gating returns an actionable Priority Boarding message", async () => {
+  const source = await Deno.readTextFile("supabase/functions/skysource-runtime/railway.ts");
+  assertStringIncludes(source, "PROJECT_SANDBOXES");
+  assertStringIncludes(source, "Enable Sandboxes through Priority Boarding in Railway");
+});
