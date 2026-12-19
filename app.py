@@ -1,8 +1,9 @@
-import asyncio, json, os, secrets, sqlite3, uuid
+import asyncio, ipaddress, json, os, secrets, socket, sqlite3, uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
@@ -24,6 +25,8 @@ ACCESS_TOKEN = os.getenv("SKYSOURCE_ACCESS_TOKEN", "").strip()
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
 OWNER_ID: ContextVar[str | None] = ContextVar("skysource_owner_id", default=None)
+if bool(SUPABASE_URL) != bool(SUPABASE_PUBLISHABLE_KEY):
+    raise RuntimeError("Set both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, or leave both blank for private mode.")
 
 async def supabase_user_id(token: str) -> str | None:
     if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY or not token:
@@ -67,6 +70,7 @@ async def access_control(request: Request, call_next):
             return JSONResponse({"detail": "Authentication required."}, status_code=401)
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
+RUNNING_OWNER: dict[str, str | None] = {}
 SOCKETS: dict[str, set[WebSocket]] = {}
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -261,8 +265,27 @@ async def get_memories(pid:str,aid:str):
 @app.get("/api/settings")
 async def get_settings():
     return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+def validate_cloud_model_endpoint(value: str):
+    parsed = urlparse(value)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        raise HTTPException(400, "Cloud model endpoints must use HTTPS and cannot include embedded credentials.")
+    if host in {"localhost", "metadata.google.internal"} or host.endswith((".local", ".internal", ".localhost")):
+        raise HTTPException(400, "Private and local network model endpoints are not allowed for cloud accounts.")
+    try:
+        addresses = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)}
+        except OSError as exc:
+            raise HTTPException(400, "The model endpoint hostname could not be resolved.") from exc
+    if not addresses or any(not address.is_global for address in addresses):
+        raise HTTPException(400, "The model endpoint must resolve only to public IP addresses.")
+
 @app.put("/api/settings")
 async def put_settings(x:SettingsIn):
+    if OWNER_ID.get() and x.base_url:
+        validate_cloud_model_endpoint(x.base_url.strip())
     for k,v in x.model_dump(exclude_none=True).items(): save_setting(k,str(v).lower() if isinstance(v,bool) else v)
     return await get_settings()
 @app.get("/api/projects/{pid}/messages")
@@ -288,6 +311,9 @@ async def tasks(pid:str):
 @app.post("/api/chat")
 async def chat(x:ChatIn):
     agent_workspace(x.project_id,x.agent_id)
+    owner_id = OWNER_ID.get()
+    if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
+        raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
     if not x.message.strip(): raise HTTPException(400,"Message is empty")
     with db() as c:
         agent=c.execute("SELECT id FROM agents WHERE id=? AND project_id=?",(x.agent_id,x.project_id)).fetchone() if x.agent_id else c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(x.project_id,)).fetchone()
@@ -297,6 +323,7 @@ async def chat(x:ChatIn):
     with db() as c:
         c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
         c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
+    RUNNING_OWNER[tid] = owner_id
     RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
 @app.post("/api/terminal")
@@ -428,6 +455,7 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
             await run_agent_inner(tid,pid,aid,prompt,model_override)
     finally:
         RUNNING.pop(tid,None)
+        RUNNING_OWNER.pop(tid,None)
 
 async def run_agent_inner(tid,pid,aid,prompt,model_override=None):
     try:
@@ -443,11 +471,11 @@ async def run_agent_inner(tid,pid,aid,prompt,model_override=None):
         await event(pid,"task_started",{"prompt":prompt},tid)
         base=setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")).rstrip("/")
         model=model_override or setting("model",os.getenv("MODEL_NAME","qwen3:4b"))
-        key=setting("api_key",os.getenv("MODEL_API_KEY",""))
+        key=setting("api_key", "" if OWNER_ID.get() else os.getenv("MODEL_API_KEY",""))
         if not key and ("ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base):
             key="ollama"
         if not key: raise RuntimeError("No API key is configured. Use the bundled local Ollama model for free inference, or add a key for an optional hosted provider.")
-        async with httpx.AsyncClient(timeout=180) as client:
+        async with httpx.AsyncClient(timeout=180, follow_redirects=False, trust_env=False) as client:
             for turn in range(24):
                 response=await client.post(base+"/chat/completions",headers={"Authorization":f"Bearer {key}"},json={"model":model,"messages":history,"tools":TOOLS,"tool_choice":"auto"})
                 response.raise_for_status(); msg=response.json()["choices"][0]["message"]
@@ -550,6 +578,7 @@ async def resume_queued():
         with db() as c: c.execute("UPDATE tasks SET status='queued' WHERE id=?", (r["id"],))
         context_token = OWNER_ID.set(r["owner_id"])
         try:
+            RUNNING_OWNER[r["id"]] = r["owner_id"]
             RUNNING[r["id"]] = asyncio.create_task(
                 run_agent(r["id"], r["project_id"], r["agent_id"] or "default-" + r["project_id"], r["prompt"])
             )
