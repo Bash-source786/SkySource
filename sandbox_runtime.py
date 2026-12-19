@@ -155,16 +155,39 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
         container.reload()
         return container, token
 
+def _container_cwd(workspace: Path) -> str:
+    state = workspace / ".skysource" / "terminal.cwd"
+    try:
+        relative = state.read_text().strip().replace("\\", "/")
+        if not relative:
+            return "/workspace"
+        path = Path(relative)
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            return "/workspace"
+        return "/workspace/" + path.as_posix()
+    except OSError:
+        return "/workspace"
+
+
 async def exec_command(project_id: str, agent_id: str, workspace: Path, command: str):
     if not command.strip() or len(command) > 4000:
         raise ValueError("Enter a command under 4,000 characters.")
     def run():
         container, _ = _ensure(project_id, agent_id, workspace, "shell")
-        wrapped = "ulimit -c 0 -f 204800 -n 256; set -o pipefail; timeout 120s bash -lc " + shlex.quote(command) + " 2>&1 | head -c 16000"
+        cwd = _container_cwd(workspace)
+        command_with_cwd = (
+            command
+            + "\n__skysource_status=$?; "
+            + "case \"$PWD\" in "
+            + "/workspace) : > /workspace/.skysource/terminal.cwd ;; "
+            + "/workspace/*) printf '%s' \"\${PWD#/workspace/}\" > /workspace/.skysource/terminal.cwd ;; "
+            + "esac; exit \"$__skysource_status\""
+        )
+        wrapped = "ulimit -c 0 -f 204800 -n 256; set -o pipefail; timeout 120s bash -lc " + shlex.quote(command_with_cwd) + " 2>&1 | head -c 16000"
         result = container.exec_run(
             ["bash", "-lc", wrapped],
             user="10001:10001",
-            workdir="/workspace",
+            workdir=cwd,
             environment={"HOME": "/workspace/.home"},
             demux=True,
         )
