@@ -117,13 +117,19 @@ async def click(body: dict):
             await p.locator(selector).first.click(timeout=15000)
         download = await pending.value
         temporary = await download.path()
-        if temporary and Path(temporary).stat().st_size > 25 * 1024 * 1024:
+        size = Path(temporary).stat().st_size if temporary else 0
+        if size > 25 * 1024 * 1024:
             await download.delete()
             return {"downloaded": False, "error": "Browser downloads are limited to 25 MB."}
         filename = Path(download.suggested_filename.replace("\\", "/")).name
         if not filename or filename in {".", ".."}:
             filename = "download.bin"
         target = Path("/workspace") / filename
+        used = sum(item.stat().st_size for item in Path("/workspace").rglob("*") if item.is_file() and not item.is_symlink())
+        previous = target.stat().st_size if target.is_file() else 0
+        if used - previous + size > 100 * 1024 * 1024:
+            await download.delete()
+            return {"downloaded": False, "error": "This agent workspace has reached its 100 MB file quota."}
         await download.save_as(str(target))
         return {"url": p.url, "title": await p.title(), "downloaded": True, "path": filename}
     except PlaywrightTimeoutError:
