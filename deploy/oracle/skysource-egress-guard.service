@@ -8,6 +8,7 @@ PartOf=docker.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/skysource-egress-guard
+ExecStop=/usr/bin/rm -f /opt/skysource/data/.egress-guard-ready
 ExecReload=/usr/local/sbin/skysource-egress-guard
 
 [Install]
