@@ -21,6 +21,8 @@ Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop
 
 The Docker runtime below runs SkySource, a terminal, Playwright browser, persistent files and local Ollama inference together on one machine. It is a single-owner installation, not a public multi-tenant service. It is the option for users who need a real terminal and browser controlled by the agent without relying on hosted model inference.
 
+Each agent has its own application-level workspace, terminal working directory, browser profile and conversation history. The default agent keeps the original workspace path so existing projects remain compatible. These are separate directories and browser profiles on the same host, **not separate virtual machines or security boundaries**.
+
 ## Quick start (Docker - recommended for the full local runtime)
 
 Requirements: Docker Desktop or Docker Engine with Docker Compose, plus enough free disk space and RAM for the local model. The first start downloads the Ollama image and model and can take a while.
@@ -29,10 +31,11 @@ Requirements: Docker Desktop or Docker Engine with Docker Compose, plus enough f
 git clone https://github.com/Bash-source786/SkySource.git
 cd SkySource
 cp .env.example .env
+python -c "from pathlib import Path; import secrets; p=Path('.env'); s=p.read_text(); s=s.replace('SKYSOURCE_ACCESS_TOKEN=', 'SKYSOURCE_ACCESS_TOKEN='+secrets.token_urlsafe(32)); p.write_text(s)"
 docker compose up --build -d
 ```
 
-Open http://localhost:8000. SkySource, Chromium and Ollama all run on this same machine. The default model is `qwen3:4b`. The model is downloaded once and retained in the `ollama_models` Docker volume.
+Open http://localhost:8000. SkySource, Chromium and Ollama all run on this same machine. The default model is `qwen3:4b`. The model is downloaded once and retained in the `ollama_models` Docker volume. On first API use, paste the generated bearer token from the `.env` file when prompted. Keep that token private; it grants access to the workspace, terminal and browser.
 
 To inspect startup and model download:
 
@@ -101,7 +104,7 @@ For private remote access without opening a public port:
 
 Tailscale Serve makes the local web app available only to devices/users allowed by your tailnet; it does not make SkySource a public website. It proxies to the loopback-bound app and supplies HTTPS. See the [official Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve).
 
-If you deliberately expose SkySource publicly by another method, first set a long random `SKYSOURCE_ACCESS_TOKEN`, put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
+The API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing, and rejects requests without the matching bearer token. Docker Compose requires the value to be set. If you deliberately expose SkySource publicly by another method, also put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
 
 ## Environment variables
 
@@ -114,7 +117,7 @@ If you deliberately expose SkySource publicly by another method, first set a lon
 | `OLLAMA_MODEL` | Model downloaded during first startup |
 | `DATA_DIR` | Persistent application data directory |
 | `AUTO_APPROVE` | Keep `false` to require shell approval |
-| `SKYSOURCE_ACCESS_TOKEN` | Bearer token for remote access |
+| `SKYSOURCE_ACCESS_TOKEN` | Required bearer token for every protected API and WebSocket connection |
 
 ## Security
 

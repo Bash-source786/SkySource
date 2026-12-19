@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
-from app import app
+from app import app, db, now
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer test-token-0123456789abcdef0123456789abcdef"})
 
 def test_health():
     response = client.get("/api/health")
@@ -28,3 +28,92 @@ def test_create_workspace_and_specialist_agent():
     assert response.status_code == 200
     assert response.json()["name"] == "Researcher"
     assert len(client.get(f"/api/agents/{pid}").json()) == 2
+
+def test_api_rejects_missing_and_invalid_credentials(monkeypatch):
+    response = client.get("/api/projects", headers={"Authorization": ""})
+    assert response.status_code == 401
+
+    monkeypatch.setattr("app.ACCESS_TOKEN", "")
+    response = client.get("/api/projects", headers={})
+    assert response.status_code == 503
+    assert "SKYSOURCE_ACCESS_TOKEN" in response.json()["detail"]
+
+    monkeypatch.setattr("app.ACCESS_TOKEN", "too-short")
+    response = client.get("/api/projects", headers={"Authorization": "Bearer too-short"})
+    assert response.status_code == 503
+
+    # Public health is deliberately available for platform health checks.
+    assert client.get("/api/health", headers={}).status_code == 200
+
+def test_websocket_requires_authenticated_subprotocol():
+    token = "test-token-0123456789abcdef0123456789abcdef"
+    with client.websocket_connect(
+        "/ws/default",
+        subprotocols=["skysource", "bearer." + token],
+    ) as websocket:
+        websocket.send_text("ping")
+
+def test_websocket_rejects_invalid_token():
+    from fastapi import WebSocketDisconnect
+    try:
+        with client.websocket_connect(
+            "/ws/default",
+            subprotocols=["skysource", "bearer.invalid"],
+        ):
+            assert False, "unauthenticated websocket must be rejected"
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4401
+
+def test_agents_have_separate_file_workspaces():
+    project = client.post("/api/projects", json={"name": "Isolation test"}).raise_for_status().json()
+    pid = project["id"]
+    default_agent = client.get(f"/api/agents/{pid}").raise_for_status().json()[0]["id"]
+    specialist = client.post("/api/agents", json={
+        "project_id": pid,
+        "name": "Builder",
+        "instructions": "Build software."
+    }).raise_for_status().json()["id"]
+
+    response = client.put(
+        f"/api/file/{pid}?agent_id={specialist}",
+        json={"path": "only-specialist.txt", "content": "private to this agent"},
+    )
+    assert response.status_code == 200
+
+    specialist_file = client.get(
+        f"/api/file/{pid}?path=only-specialist.txt&agent_id={specialist}"
+    )
+    assert specialist_file.status_code == 200
+    assert specialist_file.json()["content"] == "private to this agent"
+
+    default_file = client.get(
+        f"/api/file/{pid}?path=only-specialist.txt&agent_id={default_agent}"
+    )
+    assert default_file.status_code == 404
+
+    terminal = client.post("/api/terminal", json={
+        "project_id": pid,
+        "agent_id": specialist,
+        "command": "pwd",
+    })
+    assert terminal.status_code == 200
+    assert f"/agent-workspaces/{pid}/{specialist}" in terminal.json()["output"]
+
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+            ("msg-default-"+pid,pid,"user","default-only",now(),default_agent),
+        )
+        conn.execute(
+            "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+            ("msg-specialist-"+pid,pid,"user","specialist-only",now(),specialist),
+        )
+
+    default_history = client.get(
+        f"/api/projects/{pid}/messages?agent_id={default_agent}"
+    ).raise_for_status().json()
+    specialist_history = client.get(
+        f"/api/projects/{pid}/messages?agent_id={specialist}"
+    ).raise_for_status().json()
+    assert [m["content"] for m in default_history] == ["default-only"]
+    assert [m["content"] for m in specialist_history] == ["specialist-only"]
