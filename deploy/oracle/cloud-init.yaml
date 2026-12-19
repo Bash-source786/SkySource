@@ -35,6 +35,7 @@ write_files:
       AUTO_APPROVE=false
       SKYSOURCE_ACCESS_TOKEN=${TOKEN}
       SKYSOURCE_SANDBOX_ENABLED=true
+      SKYSOURCE_EGRESS_GUARD_READY=true
       SKYSOURCE_SANDBOX_IMAGE=skysource-agent-sandbox:latest
       SKYSOURCE_DOCKER_NETWORK=skysource_default
       SKYSOURCE_SHELL_NETWORK=skysource-agent-egress
