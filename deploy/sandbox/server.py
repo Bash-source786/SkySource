@@ -67,6 +67,13 @@ async def page():
             else:
                 await route.abort("blockedbyclient")
         await _context.route("**/*", guard)
+        async def guard_websocket(route):
+            target = route.url.replace("ws://", "http://", 1).replace("wss://", "https://", 1)
+            if await public_url(target):
+                await route.connect_to_server()
+            else:
+                await route.close(code=1008, reason="Private network access is blocked.")
+        await _context.route_web_socket("**/*", guard_websocket)
         _page = _context.pages[0] if _context.pages else await _context.new_page()
         return _page
 
