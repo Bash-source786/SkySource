@@ -222,6 +222,9 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                 raise
 
             page.locator("#newProject").click()
+            page.locator("#newAgentName").fill("Mobile agent")
+            page.locator("#newAgentInstructions").fill("A focused coding assistant")
+            page.locator("#createAgentConfirm").click()
             page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_workspaces?.some(row=>row.name==='Mobile agent')", timeout=10000)
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
 
@@ -230,11 +233,6 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
             self.assertIn("Research Engineer", page.locator("#projectList").inner_text())
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
-            page.locator("#newProject").click()
-            page.locator("#newAgentName").fill("Mobile agent")
-            page.locator("#newAgentInstructions").fill("A focused coding assistant")
-            page.locator("#createAgentConfirm").click()
-            page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Mobile agent')", timeout=10000)
             page.locator("#projectList .project-item").filter(has_text="Research Engineer").click()
             page.locator("#settingsTop").click()
             self.assertEqual(page.locator("#agentInstructionsInput").input_value(),
