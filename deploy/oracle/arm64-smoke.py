@@ -54,6 +54,7 @@ async def main():
                 await mobile.add_init_script(f"sessionStorage.setItem('skysource_token', '{token}')")
                 await mobile.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
                 await mobile.wait_for_selector("#mobileWorkspace option", state="attached", timeout=20000)
+                await mobile.wait_for_function("document.querySelector('#browserPreview').naturalWidth > 0", timeout=30000)
                 assert "SkySource" in await mobile.title()
                 for selector in ("#voiceBtn", "#teamRun", "#uploadFile", "#settingsBtnMobile", "#mobileWorkspace", "#mobileNewProject", "#send"):
                     assert await mobile.locator(selector).is_visible(), f"Missing mobile control: {selector}"
