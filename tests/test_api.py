@@ -137,3 +137,28 @@ def test_terminal_requires_approval(monkeypatch):
     assert response.status_code == 403
     files = client.get(f"/api/files/{project['id']}").raise_for_status().json()
     assert all(item["name"] != "must-not-exist.txt" for item in files)
+
+def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
+    async def fake_supabase_user_id(token):
+        return token if token in {"user-a", "user-b"} else None
+
+    monkeypatch.setattr(app_module, "SUPABASE_URL", "https://auth.example.test")
+    monkeypatch.setattr(app_module, "SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+    monkeypatch.setattr(app_module, "supabase_user_id", fake_supabase_user_id)
+
+    user_a = TestClient(app, headers={"Authorization": "Bearer user-a"})
+    user_b = TestClient(app, headers={"Authorization": "Bearer user-b"})
+    created = user_a.post("/api/projects", json={"name": "A private workspace"})
+    assert created.status_code == 200
+    pid = created.json()["id"]
+
+    assert [p["id"] for p in user_a.get("/api/projects").json()] == [pid]
+    assert user_b.get("/api/projects").json() == []
+    assert user_b.get(f"/api/agents/{pid}").status_code == 404
+    assert user_b.get(f"/api/projects/{pid}/tasks").status_code == 404
+    assert user_b.post(f"/api/tasks/not-a-task/cancel").status_code == 404
+
+    user_a.put("/api/settings", json={"model": "user-a-model"})
+    user_b.put("/api/settings", json={"model": "user-b-model"})
+    assert user_a.get("/api/settings").json()["model"] == "user-a-model"
+    assert user_b.get("/api/settings").json()["model"] == "user-b-model"
