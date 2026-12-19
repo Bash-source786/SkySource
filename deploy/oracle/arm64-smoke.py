@@ -58,7 +58,7 @@ async def main():
 
                 desktop = await browser.new_page(viewport={"width": 1440, "height": 900})
                 await desktop.goto("http://127.0.0.1:8765/", wait_until="networkidle")
-                assert await desktop.locator("#messages").is_visible()
+                assert await desktop.locator("#welcome").is_visible()
                 assert await desktop.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Desktop layout overflows horizontally"
             finally:
                 await browser.close()
