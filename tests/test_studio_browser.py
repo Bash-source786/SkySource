@@ -102,9 +102,6 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                     body='{"disable_signup":false,"external":{"email":true},"mailer_autoconfirm":false}'),
             )
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.add_init_script(
-                """window.prompt=(message, fallback)=>message.includes('Name')?'Safari agent':'A mobile coding assistant';"""
-            )
             url = os.environ.get("SKYSOURCE_TEST_URL", "http://127.0.0.1:8000")
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_selector("#projectList .project-item")
@@ -128,6 +125,10 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.locator("#mobileMenu").click()
             self.assertTrue(page.locator("#sidebar").evaluate("(el)=>el.classList.contains('open')"))
             page.locator("#newProject").click()
+            self.assertTrue(page.locator("#createAgentModal").is_visible())
+            page.locator("#newAgentName").fill("Safari agent")
+            page.locator("#newAgentInstructions").fill("A mobile coding assistant")
+            page.locator("#createAgentConfirm").click()
             self.assertIn("Safari agent", page.locator("#projectList").inner_text())
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
             context.close()
@@ -150,9 +151,6 @@ class StudioBrowserSmokeTests(unittest.TestCase):
                     body='{"disable_signup":false,"external":{"email":true},"mailer_autoconfirm":false}'),
             )
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.add_init_script(
-                """window.prompt=(message, fallback)=>message.includes('Name')?'Mobile agent':'A focused coding assistant';"""
-            )
             url = os.environ.get("SKYSOURCE_TEST_URL", "http://127.0.0.1:8000")
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_selector("#projectList .project-item")
@@ -232,6 +230,11 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.wait_for_function("document.querySelector('#cloudStatus').textContent.includes('Synced')", timeout=10000)
             self.assertIn("Research Engineer", page.locator("#projectList").inner_text())
             self.assertIn("Mobile agent", page.locator("#projectList").inner_text())
+            page.locator("#newProject").click()
+            page.locator("#newAgentName").fill("Mobile agent")
+            page.locator("#newAgentInstructions").fill("A focused coding assistant")
+            page.locator("#createAgentConfirm").click()
+            page.wait_for_function("JSON.parse(localStorage.getItem('__mockTables')||'{}').skysource_agents?.some(row=>row.name==='Mobile agent')", timeout=10000)
             page.locator("#projectList .project-item").filter(has_text="Research Engineer").click()
             page.locator("#settingsTop").click()
             self.assertEqual(page.locator("#agentInstructionsInput").input_value(),
