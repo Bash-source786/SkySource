@@ -351,3 +351,23 @@ def test_idle_browser_cleanup_stops_only_stale_profiles(tmp_path, monkeypatch):
     assert sandbox_runtime.cleanup_idle_browsers(900) == 1
     assert old.stopped is True
     assert recent.stopped is False
+
+def test_terminal_cwd_is_persistent_and_confined_to_agent_workspace(tmp_path):
+    import sandbox_runtime
+
+    (tmp_path / ".skysource").mkdir()
+    (tmp_path / "repos" / "demo").mkdir(parents=True)
+    state = tmp_path / ".skysource" / "terminal.cwd"
+    state.write_text("repos/demo")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace/repos/demo"
+
+    state.write_text("../../outside")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"
+    state.write_text("/etc")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"
+
+    outside = tmp_path.parent / "outside-workspace"
+    outside.mkdir(exist_ok=True)
+    (tmp_path / "escape").symlink_to(outside, target_is_directory=True)
+    state.write_text("escape")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"
