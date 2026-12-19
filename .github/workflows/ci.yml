@@ -21,7 +21,7 @@ jobs:
           node --check static/auth.js
       - name: Runtime and API tests
         run: |
-          python -m py_compile app.py browser_runtime.py skysource.py
+          python -m py_compile app.py browser_runtime.py sandbox_runtime.py skysource.py deploy/sandbox/server.py deploy/sandbox/smoke.py
           pytest -q
 
       - name: Validate Oracle deployment files
@@ -34,6 +34,7 @@ jobs:
           for path in (
               "deploy/oracle/cloud-init.yaml",
               "deploy/oracle/compose.override.yml",
+              "docker-compose.yml",
           ):
               yaml.safe_load(Path(path).read_text())
           PY
