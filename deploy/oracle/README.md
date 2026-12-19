@@ -48,10 +48,10 @@ The Supabase project already used by SkySource is `vemddzmdagamlvbiorvq`. Do not
 ## Runtime and isolation
 
 - SkySource and Ollama run in the main Compose stack. The agent sandbox image is built separately.
-- Each account-mode agent receives a separate shell container and a separate browser container/profile.
+- Each account-mode agent receives a separate shell container and a separate browser container/profile. The browser container is stopped after 15 minutes without activity to conserve free-host memory; its profile and cookies remain on persistent storage and the browser is restarted on the next action.
 - Shell containers run as an unprivileged user with read-only root filesystems, no Linux capabilities, no-new-privileges, CPU/RAM/PID limits and a dedicated egress network. The host firewall blocks the app network, private IPv4 ranges and cloud metadata, and disables shell-container intercommunication. Browser containers have no host-published ports and no Docker socket; browser requests are restricted to public HTTP(S) destinations.
 - The backend receives the Docker socket to create and manage these containers. This is a privileged host capability: keep the backend and images patched, keep the backend private behind Caddy, and never mount the socket into an agent container.
-- Shell approvals remain enabled. Do not enable automatic approval on a public instance.
+- Shell approvals remain enabled. Do not enable automatic approval on a public instance. Terminal working directories are stored per agent and restored between commands.
 - The backend binds to loopback on port 8000; Caddy is the only public entry point.
 - If the firewall readiness marker is missing or stale, cloud terminal/browser actions fail closed rather than falling back to unsandboxed host execution.
 
@@ -60,8 +60,8 @@ The Supabase project already used by SkySource is `vemddzmdagamlvbiorvq`. Do not
 ```bash
 cd /opt/skysource
 git pull --ff-only
-docker compose -f docker-compose.yml -f deploy/oracle/compose.override.yml up -d --build
 docker build -f deploy/sandbox/Dockerfile -t skysource-agent-sandbox:latest deploy/sandbox
+docker compose -f docker-compose.yml -f deploy/oracle/compose.override.yml up -d --build
 sudo systemctl restart skysource-egress-guard.service
 ```
 
