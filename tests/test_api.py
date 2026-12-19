@@ -81,6 +81,12 @@ def test_agents_have_separate_file_workspaces(monkeypatch):
     )
     assert response.status_code == 200
 
+    uploaded = client.post(f"/api/upload/{pid}?agent_id={specialist}", files={"file": ("uploaded.txt", b"uploaded content", "text/plain")})
+    assert uploaded.status_code == 200
+    downloaded = client.get(f"/api/download/{pid}?path=uploaded.txt&agent_id={specialist}")
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"uploaded content"
+
     specialist_file = client.get(
         f"/api/file/{pid}?path=only-specialist.txt&agent_id={specialist}"
     )
