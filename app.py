@@ -1,5 +1,6 @@
 import asyncio, json, os, secrets, sqlite3, uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -19,20 +20,50 @@ app = FastAPI(title="SkySource", version="0.1.0")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 ACCESS_TOKEN = os.getenv("SKYSOURCE_ACCESS_TOKEN", "").strip()
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+OWNER_ID: ContextVar[str | None] = ContextVar("skysource_owner_id", default=None)
+
+async def supabase_user_id(token: str) -> str | None:
+    if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY or not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(
+                SUPABASE_URL + "/auth/v1/user",
+                headers={"apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + token},
+            )
+        if response.status_code != 200:
+            return None
+        user_id = response.json().get("id")
+        return str(user_id) if user_id else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
 @app.middleware("http")
-async def access_control(request:Request, call_next):
-    # The backend can execute shell commands and control a browser. Never leave
-    # those capabilities anonymously reachable when an operator forgets a secret.
+async def access_control(request: Request, call_next):
     if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        supplied = request.headers.get("authorization", "")
+        token = supplied[7:] if supplied.startswith("Bearer ") else ""
+        if SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY:
+            # In public-auth mode, a valid Supabase user token is mandatory.
+            # The legacy shared token is deliberately not accepted as a bypass.
+            owner_id = await supabase_user_id(token)
+            if not owner_id:
+                return JSONResponse({"detail": "A valid SkySource account session is required."}, status_code=401)
+            context_token = OWNER_ID.set(owner_id)
+            try:
+                return await call_next(request)
+            finally:
+                OWNER_ID.reset(context_token)
         if len(ACCESS_TOKEN) < 32:
             return JSONResponse(
-                {"detail":"Backend authentication is not configured securely. Set SKYSOURCE_ACCESS_TOKEN to a random value of at least 32 characters."},
+                {"detail": "Backend authentication is not configured securely. Set SKYSOURCE_ACCESS_TOKEN to a random value of at least 32 characters."},
                 status_code=503,
             )
-        supplied = request.headers.get("authorization", "")
         expected = "Bearer " + ACCESS_TOKEN
         if not secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
-            return JSONResponse({"detail":"Authentication required."},status_code=401)
+            return JSONResponse({"detail": "Authentication required."}, status_code=401)
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
 SOCKETS: dict[str, set[WebSocket]] = {}
@@ -52,7 +83,8 @@ def db():
 def init():
     with db() as c:
         c.executescript("""
-        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL,owner_id TEXT);
+        CREATE TABLE IF NOT EXISTS user_settings(owner_id TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(owner_id,key));
         CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,prompt TEXT NOT NULL,status TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,error TEXT);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,task_id TEXT,type TEXT NOT NULL,data TEXT NOT NULL,created TEXT NOT NULL);
@@ -63,6 +95,8 @@ def init():
         if not c.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
             pid="default"; c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,"My workspace",now()))
             (WORKSPACES/pid).mkdir(exist_ok=True)
+        project_columns=[r["name"] for r in c.execute("PRAGMA table_info(projects)").fetchall()]
+        if "owner_id" not in project_columns: c.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT")
         task_columns=[r["name"] for r in c.execute("PRAGMA table_info(tasks)").fetchall()]
         if "agent_id" not in task_columns: c.execute("ALTER TABLE tasks ADD COLUMN agent_id TEXT")
         message_columns=[r["name"] for r in c.execute("PRAGMA table_info(messages)").fetchall()]
@@ -74,13 +108,34 @@ def init():
 init()
 
 def setting(k, default=""):
-    with db() as c: r=c.execute("SELECT value FROM settings WHERE key=?",(k,)).fetchone()
+    owner_id = OWNER_ID.get()
+    with db() as c:
+        if owner_id:
+            r = c.execute("SELECT value FROM user_settings WHERE owner_id=? AND key=?", (owner_id, k)).fetchone()
+        else:
+            r = c.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone()
     return r["value"] if r else os.getenv(k.upper(), default)
-def save_setting(k,v):
-    with db() as c: c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(k,v))
+
+def save_setting(k, v):
+    owner_id = OWNER_ID.get()
+    with db() as c:
+        if owner_id:
+            c.execute(
+                "INSERT INTO user_settings(owner_id,key,value) VALUES(?,?,?) "
+                "ON CONFLICT(owner_id,key) DO UPDATE SET value=excluded.value",
+                (owner_id, k, v),
+            )
+        else:
+            c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+
 def workspace(pid):
-    with db() as c: ok=c.execute("SELECT 1 FROM projects WHERE id=?",(pid,)).fetchone()
-    if not ok: raise HTTPException(404,"Workspace not found")
+    owner_id = OWNER_ID.get()
+    with db() as c:
+        if owner_id:
+            ok = c.execute("SELECT 1 FROM projects WHERE id=? AND owner_id=?", (pid, owner_id)).fetchone()
+        else:
+            ok = c.execute("SELECT 1 FROM projects WHERE id=? AND owner_id IS NULL", (pid,)).fetchone()
+    if not ok: raise HTTPException(404, "Workspace not found")
     p=(WORKSPACES/pid).resolve(); p.mkdir(parents=True,exist_ok=True); return p
 def resolve_agent_id(pid, aid=None):
     workspace(pid)
@@ -131,13 +186,16 @@ async def health():
     return {"ok":True,"name":"SkySource","version":"0.2.0","runtime":"single-host","model_provider":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1"))}
 @app.get("/api/projects")
 async def projects():
-    with db() as c: rows=c.execute("SELECT * FROM projects ORDER BY created").fetchall()
+    owner_id = OWNER_ID.get()
+    with db() as c:
+        rows = (c.execute("SELECT id,name,created FROM projects WHERE owner_id=? ORDER BY created", (owner_id,)).fetchall()
+                if owner_id else c.execute("SELECT id,name,created FROM projects WHERE owner_id IS NULL ORDER BY created").fetchall())
     return [dict(x) for x in rows]
 @app.post("/api/projects")
 async def create_project(x:ProjectIn):
     pid=uuid.uuid4().hex[:12]
     with db() as c:
-        c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,x.name,now()))
+        c.execute("INSERT INTO projects(id,name,created,owner_id) VALUES(?,?,?,?)",(pid,x.name,now(),OWNER_ID.get()))
         c.execute("INSERT INTO agents VALUES(?,?,?,?,?)",("default-"+pid,pid,"Assistant","A capable general-purpose assistant. Be proactive, complete tasks end-to-end, and report verified results.",now()))
     workspace(pid); return {"id":pid,"name":x.name}
 @app.get("/api/agents/{pid}")
@@ -154,7 +212,7 @@ async def create_agent(x:AgentIn):
     return {"id":aid,"name":x.name}
 @app.get("/api/memories/{pid}/{aid}")
 async def get_memories(pid:str,aid:str):
-    workspace(pid)
+    resolve_agent_id(pid,aid)
     with db() as c: rows=c.execute("SELECT id,content,created FROM memories WHERE project_id=? AND agent_id=? ORDER BY created DESC LIMIT 100",(pid,aid)).fetchall()
     return [dict(x) for x in rows]
 @app.get("/api/settings")
@@ -214,6 +272,9 @@ async def terminal(x:TerminalIn):
     return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
+    with db() as c: owned = c.execute("SELECT project_id FROM tasks WHERE id=?", (tid,)).fetchone()
+    if not owned: raise HTTPException(404, "Task not found")
+    workspace(owned["project_id"])
     task=RUNNING.get(tid)
     if task: task.cancel()
     with db() as c: c.execute("UPDATE tasks SET status='cancelled',updated=? WHERE id=?",(now(),tid))
@@ -223,6 +284,8 @@ async def approval(eid:int,decision:dict):
     with db() as c:
         r=c.execute("SELECT * FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
         if not r: raise HTTPException(404,"Approval not found")
+        project_row = r["project_id"]
+    workspace(project_row)
         d=json.loads(r["data"]); d["decision"]="approved" if decision.get("approve") else "denied"
         c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(d),eid))
     waiter=APPROVALS.pop(eid,None)
@@ -365,17 +428,31 @@ async def run_agent_inner(tid,pid,aid,prompt,model_override=None):
         await event(pid,"task_failed",{"error":str(e)},tid)
 
 @app.websocket("/ws/{pid}")
-async def websocket(ws:WebSocket,pid:str):
+async def websocket(ws: WebSocket, pid: str):
     protocols = [part.strip() for part in ws.headers.get("sec-websocket-protocol", "").split(",")]
     supplied = next((part[len("bearer."): ] for part in protocols if part.startswith("bearer.")), "")
-    if len(ACCESS_TOKEN) < 32:
-        await ws.close(code=1011, reason="Backend authentication is not configured securely."); return
-    if not secrets.compare_digest(supplied.encode("utf-8"), ACCESS_TOKEN.encode("utf-8")):
-        await ws.close(code=4401); return
-    workspace(pid); await ws.accept(subprotocol="skysource"); SOCKETS.setdefault(pid,set()).add(ws)
+    if SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY:
+        owner_id = await supabase_user_id(supplied)
+        if not owner_id:
+            await ws.close(code=4401); return
+        context_token = OWNER_ID.set(owner_id)
+    else:
+        context_token = None
+        if len(ACCESS_TOKEN) < 32:
+            await ws.close(code=1011, reason="Backend authentication is not configured securely."); return
+        if not secrets.compare_digest(supplied.encode("utf-8"), ACCESS_TOKEN.encode("utf-8")):
+            await ws.close(code=4401); return
     try:
+        workspace(pid)
+        await ws.accept(subprotocol="skysource")
+        SOCKETS.setdefault(pid, set()).add(ws)
         while True: await ws.receive_text()
-    except WebSocketDisconnect: SOCKETS[pid].discard(ws)
+    except HTTPException:
+        await ws.close(code=4404)
+    except WebSocketDisconnect:
+        SOCKETS.get(pid, set()).discard(ws)
+    finally:
+        if context_token is not None: OWNER_ID.reset(context_token)
 
 def browser_agent_key(pid, aid):
     agent_workspace(pid,aid)
@@ -414,10 +491,21 @@ async def put_file(pid:str,body:dict,agent_id:str|None=None):
     return {"saved":True}
 @app.on_event("startup")
 async def resume_queued():
-    with db() as c: rows=c.execute("SELECT id,project_id,prompt,agent_id FROM tasks WHERE status IN ('queued','running')").fetchall()
+    with db() as c:
+        rows = c.execute(
+            "SELECT tasks.id,tasks.project_id,tasks.prompt,tasks.agent_id,projects.owner_id "
+            "FROM tasks JOIN projects ON projects.id=tasks.project_id "
+            "WHERE tasks.status IN ('queued','running')"
+        ).fetchall()
     for r in rows:
-        with db() as c: c.execute("UPDATE tasks SET status='queued' WHERE id=?",(r["id"],))
-        RUNNING[r["id"]]=asyncio.create_task(run_agent(r["id"],r["project_id"],r["agent_id"] or "default-"+r["project_id"],r["prompt"]))
+        with db() as c: c.execute("UPDATE tasks SET status='queued' WHERE id=?", (r["id"],))
+        context_token = OWNER_ID.set(r["owner_id"])
+        try:
+            RUNNING[r["id"]] = asyncio.create_task(
+                run_agent(r["id"], r["project_id"], r["agent_id"] or "default-" + r["project_id"], r["prompt"])
+            )
+        finally:
+            OWNER_ID.reset(context_token)
 
 @app.on_event("shutdown")
 async def shutdown_browsers():
