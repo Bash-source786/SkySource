@@ -8,6 +8,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
+from github_runtime import clone_repository as github_clone, commit_files as github_commit, create_pull_request as github_create_pr
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -146,18 +147,19 @@ def setting(k, default=""):
     if not r:
         return os.getenv(k.upper(), default)
     value = r["value"]
-    if owner_id and k == "api_key":
-        if not value.startswith("enc:v1:"):
-            raise RuntimeError("Refusing to use an unencrypted provider credential.")
-        try:
-            return credential_cipher().decrypt(value[7:].encode("ascii")).decode("utf-8")
-        except (InvalidToken, UnicodeEncodeError, ValueError) as exc:
-            raise RuntimeError("Stored provider credential could not be decrypted.") from exc
+    if k in {"api_key", "github_token"}:
+        if value.startswith("enc:v1:"):
+            try:
+                return credential_cipher().decrypt(value[7:].encode("ascii")).decode("utf-8")
+            except (InvalidToken, UnicodeEncodeError, ValueError) as exc:
+                raise RuntimeError("Stored account credential could not be decrypted.") from exc
+        if owner_id:
+            raise RuntimeError("Refusing to use an unencrypted account credential.")
     return value
 
 def save_setting(k, v):
     owner_id = OWNER_ID.get()
-    if owner_id and k == "api_key":
+    if k in {"api_key", "github_token"}:
         v = "enc:v1:" + credential_cipher().encrypt(str(v).encode("utf-8")).decode("ascii")
     with db() as c:
         if owner_id:
@@ -219,7 +221,7 @@ async def event(pid, typ, data, task_id=None):
 class ChatIn(BaseModel): project_id:str="default"; message:str; agent_id:str|None=None; model:str|None=None
 class AgentIn(BaseModel): project_id:str="default"; name:str; instructions:str
 class SettingsIn(BaseModel):
-    base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
+    base_url:str|None=None; model:str|None=None; api_key:str|None=None; github_token:str|None=None; auto_approve:bool|None=None
 class ProjectIn(BaseModel): name:str
 class TeamIn(BaseModel): project_id:str; message:str; agent_ids:list[str]
 class TerminalIn(BaseModel): project_id:str="default"; command:str; agent_id:str|None=None
@@ -274,7 +276,7 @@ async def get_memories(pid:str,aid:str):
     return [dict(x) for x in rows]
 @app.get("/api/settings")
 async def get_settings():
-    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
+    return {"base_url":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1")),"model":setting("model",os.getenv("MODEL_NAME","qwen3:4b")),"has_key":bool(setting("api_key",os.getenv("MODEL_API_KEY",""))),"has_github_token":bool(setting("github_token","")),"auto_approve":setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true"}
 def validate_cloud_model_endpoint(value: str):
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -452,6 +454,9 @@ TOOLS=[
  {"type":"function","function":{"name":"browser_type","description":"Fill a page input using a CSS selector.","parameters":{"type":"object","properties":{"selector":{"type":"string"},"text":{"type":"string"}},"required":["selector","text"]}}},
  {"type":"function","function":{"name":"browser_press","description":"Press a keyboard key on a page element using a CSS selector.","parameters":{"type":"object","properties":{"selector":{"type":"string"},"key":{"type":"string"}},"required":["selector","key"]}}},
  {"type":"function","function":{"name":"browser_screenshot","description":"Capture the current browser viewport for the workspace.","parameters":{"type":"object","properties":{}}}},
+ {"type":"function","function":{"name":"github_clone","description":"Clone a public or private GitHub repository archive into this agent workspace.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"ref":{"type":"string"},"destination":{"type":"string"}},"required":["repo"]}}},
+ {"type":"function","function":{"name":"github_commit","description":"Commit and push selected workspace files to a GitHub branch using the connected account token.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"repo_path":{"type":"string"}},"required":["repo","branch","message","files"]}}},
+ {"type":"function","function":{"name":"github_create_pr","description":"Open a pull request for a branch in a GitHub repository.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"head":{"type":"string"},"base":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["repo","head","base","title"]}}},
  {"type":"function","function":{"name":"memory_save","description":"Save a useful durable fact or instruction to this agent's long-term memory.","parameters":{"type":"object","properties":{"content":{"type":"string"}},"required":["content"]}}},
  {"type":"function","function":{"name":"memory_search","description":"Search this agent's saved long-term memory.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}
 ]
@@ -498,6 +503,12 @@ async def call_tool(pid,tid,aid,name,args):
         result=await browser_press(runtime_id,DATA,args["selector"],args["key"]); await event(pid,"browser_action",{"action":"press","key":args["key"],**result},tid); return json.dumps(result)
     if name=="browser_screenshot":
         path=await browser_screenshot(runtime_id,DATA); await event(pid,"browser_screenshot",{"path":path},tid); return "Screenshot saved to "+path
+    if name == "github_clone":
+        return json.dumps(await github_clone(agent_workspace(pid, aid), args["repo"], setting("github_token", ""), args.get("ref", ""), args.get("destination", "repos")))
+    if name == "github_commit":
+        return json.dumps(await github_commit(agent_workspace(pid, aid), args["repo"], setting("github_token", ""), args["branch"], args["message"], args["files"], args.get("repo_path", "repos/" + args["repo"].split("/")[-1])))
+    if name == "github_create_pr":
+        return json.dumps(await github_create_pr(args["repo"], setting("github_token", ""), args["head"], args["base"], args["title"], args.get("body", "")))
     if name=="memory_save":
         content=args["content"].strip()
         if not content or len(content)>2000: return "Memory must be between 1 and 2000 characters."
