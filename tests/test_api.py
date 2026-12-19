@@ -190,16 +190,22 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
     app_module.RUNNING.clear()
     app_module.RUNNING_OWNER.clear()
 
-    user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key"})
+    user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key", "github_token": "ghp-user-a-secret"})
     user_b.put("/api/settings", json={"model": "user-b-model", "api_key": "user-b-secret-key"})
     assert user_a.get("/api/settings").json()["model"] == "user-a-model"
     assert user_b.get("/api/settings").json()["model"] == "user-b-model"
     assert user_a.get("/api/settings").json()["has_key"] is True
+    assert user_a.get("/api/settings").json()["has_github_token"] is True
+    assert user_b.get("/api/settings").json()["has_github_token"] is False
     assert user_b.get("/api/settings").json()["has_key"] is True
     with db() as conn:
         encrypted = conn.execute("SELECT value FROM user_settings WHERE owner_id=? AND key='api_key'", ("user-a",)).fetchone()["value"]
     assert encrypted.startswith("enc:v1:")
     assert "user-a-secret-key" not in encrypted
+    with db() as conn:
+        github_encrypted = conn.execute("SELECT value FROM user_settings WHERE owner_id=? AND key='github_token'", ("user-a",)).fetchone()["value"]
+    assert github_encrypted.startswith("enc:v1:")
+    assert "ghp-user-a-secret" not in github_encrypted
     assert user_a.post("/api/terminal", json={"project_id": pid, "command": "id"}).status_code == 503
     assert user_a.put("/api/settings", json={"base_url": "https://127.0.0.1:8000/v1"}).status_code == 400
     app_module.RUNNING_OWNER.update({"active-a": "user-a", "active-b": "user-a"})
