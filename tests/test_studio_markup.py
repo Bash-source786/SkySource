@@ -85,6 +85,8 @@ class StudioMarkupTests(unittest.TestCase):
         css = Path("studio/styles.css").read_text(encoding="utf-8")
         self.assertIn('rel="manifest"', html)
         self.assertIn('rel="apple-touch-icon"', html)
+        self.assertIn('name="apple-mobile-web-app-capable" content="yes"', html)
+        self.assertIn('name="apple-mobile-web-app-title" content="SkySource"', html)
         self.assertIn('"display":"standalone"', manifest)
         self.assertIn('"start_url":"./"', manifest)
         self.assertIn('./icons/icon-192.png', manifest)
