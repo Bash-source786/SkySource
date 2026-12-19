@@ -44,3 +44,22 @@ def test_api_rejects_missing_and_invalid_credentials(monkeypatch):
 
     # Public health is deliberately available for platform health checks.
     assert client.get("/api/health", headers={}).status_code == 200
+
+def test_websocket_requires_authenticated_subprotocol():
+    token = "test-token-0123456789abcdef0123456789abcdef"
+    with client.websocket_connect(
+        "/ws/default",
+        subprotocols=["skysource", "bearer." + token],
+    ) as websocket:
+        websocket.send_text("ping")
+
+def test_websocket_rejects_invalid_token():
+    from fastapi import WebSocketDisconnect
+    try:
+        with client.websocket_connect(
+            "/ws/default",
+            subprotocols=["skysource", "bearer.invalid"],
+        ):
+            assert False, "unauthenticated websocket must be rejected"
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4401
