@@ -73,6 +73,7 @@ async def access_control(request: Request, call_next):
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
 RUNNING_OWNER: dict[str, str | None] = {}
+SCHEDULER_LOCK = asyncio.Lock()
 SOCKETS: dict[str, set[WebSocket]] = {}
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -325,22 +326,23 @@ async def tasks(pid:str):
 @app.post("/api/chat")
 async def chat(x:ChatIn):
     agent_workspace(x.project_id,x.agent_id)
-    owner_id = OWNER_ID.get()
-    if owner_id and len(RUNNING) >= 4:
-        raise HTTPException(429, "SkySource is at its current free-host capacity. Wait for an active run to finish and try again.")
-    if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
-        raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
     if not x.message.strip(): raise HTTPException(400,"Message is empty")
     with db() as c:
         agent=c.execute("SELECT id FROM agents WHERE id=? AND project_id=?",(x.agent_id,x.project_id)).fetchone() if x.agent_id else c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(x.project_id,)).fetchone()
         if not agent: raise HTTPException(404,"Agent not found in this workspace.")
         aid=agent["id"]
-    tid=uuid.uuid4().hex
-    with db() as c:
-        c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
-        c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
-    RUNNING_OWNER[tid] = owner_id
-    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
+    owner_id = OWNER_ID.get()
+    async with SCHEDULER_LOCK:
+        if owner_id and len(RUNNING) >= 4:
+            raise HTTPException(429, "SkySource is at its current free-host capacity. Wait for an active run to finish and try again.")
+        if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
+            raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
+        tid=uuid.uuid4().hex
+        with db() as c:
+            c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
+            c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
+        RUNNING_OWNER[tid] = owner_id
+        RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
 
 @app.post("/api/orchestrate")
@@ -359,26 +361,28 @@ async def orchestrate(x: TeamIn):
     if len(rows) != 2:
         raise HTTPException(404, "One or more selected agents do not belong to this workspace.")
     owner_id = OWNER_ID.get()
-    if owner_id:
-        active_for_user = sum(1 for value in RUNNING_OWNER.values() if value == owner_id)
-        if len(RUNNING) + 2 > 4 or active_for_user + 2 > 2:
-            raise HTTPException(429, "There is not enough free-host capacity for a two-agent run. Finish active tasks and try again.")
-    queued = []
     for aid in agent_ids:
         agent_workspace(x.project_id, aid)
-        tid = uuid.uuid4().hex
-        with db() as c:
-            c.execute(
-                "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
-                (uuid.uuid4().hex, x.project_id, "user", x.message, now(), aid),
-            )
-            c.execute(
-                "INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",
-                (tid, x.project_id, x.message, "queued", now(), now(), None, aid),
-            )
-        RUNNING_OWNER[tid] = owner_id
-        RUNNING[tid] = asyncio.create_task(run_agent(tid, x.project_id, aid, x.message))
-        queued.append({"task_id": tid, "agent_id": aid, "status": "queued"})
+    queued = []
+    async with SCHEDULER_LOCK:
+        if owner_id:
+            active_for_user = sum(1 for value in RUNNING_OWNER.values() if value == owner_id)
+            if len(RUNNING) + 2 > 4 or active_for_user + 2 > 2:
+                raise HTTPException(429, "There is not enough free-host capacity for a two-agent run. Finish active tasks and try again.")
+        for aid in agent_ids:
+            tid = uuid.uuid4().hex
+            with db() as c:
+                c.execute(
+                    "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, x.project_id, "user", x.message, now(), aid),
+                )
+                c.execute(
+                    "INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",
+                    (tid, x.project_id, x.message, "queued", now(), now(), None, aid),
+                )
+            RUNNING_OWNER[tid] = owner_id
+            RUNNING[tid] = asyncio.create_task(run_agent(tid, x.project_id, aid, x.message))
+            queued.append({"task_id": tid, "agent_id": aid, "status": "queued"})
     return {"tasks": queued, "mode": "parallel"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
