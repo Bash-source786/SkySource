@@ -1,3 +1,4 @@
+import app as app_module
 from fastapi.testclient import TestClient
 from app import app, db, now
 
@@ -64,7 +65,7 @@ def test_websocket_rejects_invalid_token():
     except WebSocketDisconnect as exc:
         assert exc.code == 4401
 
-def test_agents_have_separate_file_workspaces():
+def test_agents_have_separate_file_workspaces(monkeypatch):
     project = client.post("/api/projects", json={"name": "Isolation test"}).raise_for_status().json()
     pid = project["id"]
     default_agent = client.get(f"/api/agents/{pid}").raise_for_status().json()[0]["id"]
@@ -90,6 +91,10 @@ def test_agents_have_separate_file_workspaces():
         f"/api/file/{pid}?path=only-specialist.txt&agent_id={default_agent}"
     )
     assert default_file.status_code == 404
+
+    async def approve_command(*args, **kwargs):
+        return True
+    monkeypatch.setattr(app_module, "wait_for_shell_approval", approve_command)
 
     terminal = client.post("/api/terminal", json={
         "project_id": pid,
@@ -117,3 +122,18 @@ def test_agents_have_separate_file_workspaces():
     ).raise_for_status().json()
     assert [m["content"] for m in default_history] == ["default-only"]
     assert [m["content"] for m in specialist_history] == ["specialist-only"]
+
+
+def test_terminal_requires_approval(monkeypatch):
+    project = client.post("/api/projects", json={"name": "Approval test"}).raise_for_status().json()
+    async def deny_command(*args, **kwargs):
+        return False
+    monkeypatch.setattr(app_module, "wait_for_shell_approval", deny_command)
+
+    response = client.post("/api/terminal", json={
+        "project_id": project["id"],
+        "command": "touch must-not-exist.txt",
+    })
+    assert response.status_code == 403
+    files = client.get(f"/api/files/{project['id']}").raise_for_status().json()
+    assert all(item["name"] != "must-not-exist.txt" for item in files)
