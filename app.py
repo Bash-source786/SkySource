@@ -390,24 +390,28 @@ async def terminal(x:TerminalIn):
     aid=resolve_agent_id(x.project_id,x.agent_id)
     root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
-    if OWNER_ID.get():
-        if not await wait_for_shell_approval(x.project_id, aid, x.command):
-            raise HTTPException(403, "Terminal command denied or approval timed out.")
-        try:
-            result = await sandbox_exec(x.project_id, aid, root, x.command)
-        except Exception as exc:
-            raise HTTPException(503, str(exc)) from exc
-        await event(x.project_id, "terminal_output", {"command": x.command, **result, "agent_id": aid})
-        return result
-    if not await wait_for_shell_approval(x.project_id,aid,x.command):
-        raise HTTPException(403,"Terminal command denied or approval timed out.")
-    proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
-    try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
-    except asyncio.TimeoutError:
-        proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
-    result=output.decode(errors="replace")[-16000:]
-    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":aid})
-    return {"output":result,"exit_code":proc.returncode}
+    # A direct terminal command must not race an agent run over the same cwd,
+    # files or browser-backed development session.
+    lock=AGENT_LOCKS.setdefault(x.project_id+":"+aid,asyncio.Lock())
+    async with lock:
+        if OWNER_ID.get():
+            if not await wait_for_shell_approval(x.project_id, aid, x.command):
+                raise HTTPException(403, "Terminal command denied or approval timed out.")
+            try:
+                result = await sandbox_exec(x.project_id, aid, root, x.command)
+            except Exception as exc:
+                raise HTTPException(503, str(exc)) from exc
+            await event(x.project_id, "terminal_output", {"command": x.command, **result, "agent_id": aid})
+            return result
+        if not await wait_for_shell_approval(x.project_id,aid,x.command):
+            raise HTTPException(403,"Terminal command denied or approval timed out.")
+        proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=TERMINAL_CWD.get(x.project_id+":"+aid,str(root)),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
+        except asyncio.TimeoutError:
+            proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
+        result=output.decode(errors="replace")[-16000:]
+        await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":aid})
+        return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
     with db() as c: owned = c.execute("SELECT project_id FROM tasks WHERE id=?", (tid,)).fetchone()
