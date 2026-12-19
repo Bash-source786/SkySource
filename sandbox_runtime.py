@@ -164,7 +164,12 @@ def _container_cwd(workspace: Path) -> str:
         path = Path(relative)
         if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
             return "/workspace"
-        return "/workspace/" + path.as_posix()
+        root = workspace.resolve()
+        target = (root / path).resolve()
+        if not target.is_relative_to(root) or not target.is_dir():
+            return "/workspace"
+        relative_target = target.relative_to(root)
+        return "/workspace" if str(relative_target) == "." else "/workspace/" + relative_target.as_posix()
     except OSError:
         return "/workspace"
 
