@@ -427,7 +427,13 @@ async def approval(eid:int,decision:dict):
         if d.get("decision") != "pending":
             raise HTTPException(409,"This approval has already been decided.")
         d["decision"]="approved" if decision.get("approve") else "denied"
-        c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(d),eid))
+        changed = c.execute(
+            "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+            "AND json_extract(data, '$.decision')='pending'",
+            (json.dumps(d),eid),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(409,"This approval has already been decided.")
     waiter=APPROVALS.pop(eid,None)
     if waiter and not waiter.done(): waiter.set_result(bool(decision.get("approve")))
     return {"decision":d["decision"]}
