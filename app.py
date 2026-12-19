@@ -203,6 +203,8 @@ async def terminal(x:TerminalIn):
     aid=resolve_agent_id(x.project_id,x.agent_id)
     root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
+    if not await wait_for_shell_approval(x.project_id,aid,x.command):
+        raise HTTPException(403,"Terminal command denied or approval timed out.")
     proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
     try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
     except asyncio.TimeoutError:
@@ -227,6 +229,24 @@ async def approval(eid:int,decision:dict):
     if waiter and not waiter.done(): waiter.set_result(bool(decision.get("approve")))
     return {"decision":d["decision"]}
 APPROVALS:dict[int,asyncio.Future]={}
+
+async def wait_for_shell_approval(pid,aid,command,task_id=None):
+    if setting("auto_approve",os.getenv("AUTO_APPROVE","false"))=="true":
+        return True
+    with db() as c:
+        cur=c.execute(
+            "INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",
+            (pid,task_id,"approval_required",json.dumps({"command":command,"decision":"pending","agent_id":aid}),now()),
+        )
+        eid=cur.lastrowid
+    future=asyncio.get_running_loop().create_future()
+    APPROVALS[eid]=future
+    await event(pid,"approval_waiting",{"event_id":eid,"command":command,"agent_id":aid},task_id)
+    try:
+        return bool(await asyncio.wait_for(future,timeout=900))
+    except asyncio.TimeoutError:
+        APPROVALS.pop(eid,None)
+        return False
 
 TOOLS=[
  {"type":"function","function":{"name":"shell","description":"Run a command in the project workspace. Use for tests, builds and developer tools. Commands are subject to approval policy.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
@@ -278,14 +298,8 @@ async def call_tool(pid,tid,aid,name,args):
     if name=="shell":
         command=args["command"]
         if len(command)>4000: return "Command too long"
-        if setting("auto_approve",os.getenv("AUTO_APPROVE","false"))!="true":
-            with db() as c:
-                cur=c.execute("INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",(pid,tid,"approval_required",json.dumps({"command":command,"decision":"pending"}),now())); eid=cur.lastrowid
-            future=asyncio.get_running_loop().create_future(); APPROVALS[eid]=future
-            await event(pid,"approval_waiting",{"event_id":eid,"command":command},tid)
-            try: allowed=await asyncio.wait_for(future,timeout=900)
-            except asyncio.TimeoutError: allowed=False; APPROVALS.pop(eid,None)
-            if not allowed: return "Command denied or approval timed out."
+        if not await wait_for_shell_approval(pid,aid,command,tid):
+            return "Command denied or approval timed out."
         proc=await asyncio.create_subprocess_exec("bash","-lc",command,cwd=str(agent_workspace(pid,aid)),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         try: out,_=await asyncio.wait_for(proc.communicate(),timeout=120)
         except asyncio.TimeoutError: proc.kill(); await proc.wait(); return "Command timed out after 120 seconds."
