@@ -42,6 +42,13 @@ jobs:
           ):
               yaml.safe_load(Path(path).read_text())
           PY
+      - name: Validate the combined Docker Compose deployment
+        env:
+          SKYSOURCE_ACCESS_TOKEN: ci-placeholder-token-not-used-for-deployment
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          ACME_EMAIL: ci@example.com
+        run: docker compose -f docker-compose.yml -f deploy/oracle/compose.override.yml config --quiet
 
   container-arm64:
     runs-on: ubuntu-24.04-arm
