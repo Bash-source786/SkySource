@@ -14,3 +14,24 @@
 .file{align-items:center}.file span{min-width:0;flex:1;overflow-wrap:anywhere}.file-download{border:0;background:transparent;color:var(--muted);padding:3px 7px;cursor:pointer;border-radius:5px}.file-download:hover{background:#202a1d;color:var(--accent)}
 
 #settingsBtnMobile{display:none}@media(max-width:900px){#settingsBtnMobile{display:inline-flex}}
+
+.mobile-workspace-controls{display:none}
+@media(max-width:700px){
+  header{height:72px;gap:8px;align-items:center}
+  header>div:first-child{min-width:0;flex:1}
+  header h1{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mobile-workspace-controls{display:flex;align-items:center;gap:5px;margin-top:4px}
+  .mobile-workspace-controls select{width:120px;max-width:34vw;min-width:0;background:#151b25;color:#dce3ee;border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:11px}
+  .mobile-workspace-controls button{background:#202d1b;color:var(--accent);border:1px solid #445a36;border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer}
+  .headright{gap:6px;flex-shrink:0}
+  .accountbtn{max-width:94px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 7px;font-size:9px}
+  #settingsBtnMobile{font-size:15px;margin:0}
+  #themeBtn{font-size:15px;margin:0}
+}
+
+@media(min-width:701px) and (max-width:900px){
+  .mobile-workspace-controls{display:flex;align-items:center;gap:6px;margin-top:4px}
+  .mobile-workspace-controls select{min-width:130px;background:#151b25;color:#dce3ee;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:11px}
+  .mobile-workspace-controls button{background:#202d1b;color:var(--accent);border:1px solid #445a36;border-radius:6px;padding:4px 9px;font-size:13px;cursor:pointer}
+  header{height:76px}
+}

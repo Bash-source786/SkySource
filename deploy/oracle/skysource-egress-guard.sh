@@ -45,5 +45,11 @@ iptables -A SKYSOURCE-EGRESS -j RETURN
 iptables -C DOCKER-USER -j SKYSOURCE-EGRESS 2>/dev/null || iptables -I DOCKER-USER 1 -j SKYSOURCE-EGRESS
 iptables -C INPUT -s "$SHELL_SUBNET" -j DROP 2>/dev/null || iptables -I INPUT 1 -s "$SHELL_SUBNET" -j DROP
 install -d -o 10001 -g 10001 -m 0750 /opt/skysource/data
-touch "$READY_FILE"
+cat > "$READY_FILE" <<EOF
+app_network=$APP_NETWORK
+app_subnet=$APP_SUBNET
+shell_network=$SHELL_NETWORK
+shell_subnet=$SHELL_SUBNET
+EOF
+chown 10001:10001 "$READY_FILE"
 chmod 0644 "$READY_FILE"

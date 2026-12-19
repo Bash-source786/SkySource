@@ -233,13 +233,141 @@ def test_github_repository_validation_and_workspace_boundary(tmp_path):
 def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
     import os
     import sandbox_runtime
+
+    class Network:
+        def __init__(self, subnet, icc=None):
+            self.attrs = {
+                "IPAM": {"Config": [{"Subnet": subnet}]},
+                "Options": {"com.docker.network.bridge.enable_icc": icc} if icc is not None else {},
+            }
+
+    class Networks:
+        def get(self, name):
+            return {
+                "skysource_default": Network("172.18.0.0/16"),
+                "skysource-agent-egress": Network("172.19.0.0/16", "false"),
+            }[name]
+
+    class Docker:
+        networks = Networks()
+
     monkeypatch.setenv("SKYSOURCE_SANDBOX_ENABLED", "true")
     monkeypatch.setenv("SKYSOURCE_EGRESS_GUARD_READY", "true")
     monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sandbox_runtime, "_client", lambda: Docker())
     assert sandbox_runtime.enabled() is False
     marker = tmp_path / ".egress-guard-ready"
-    marker.write_text("ready")
+    marker.write_text("\n".join([
+        "app_network=skysource_default",
+        "app_subnet=172.18.0.0/16",
+        "shell_network=skysource-agent-egress",
+        "shell_subnet=172.19.0.0/16",
+    ]) + "\n")
     assert sandbox_runtime.enabled() is True
+
+    # A recreated network with a different subnet or ICC enabled must fail
+    # closed rather than start an unprotected shell container.
+    original = Networks.get
+    monkeypatch.setattr(Networks, "get", lambda self, name: Network("172.20.0.0/16", "false") if name == "skysource-agent-egress" else original(self, name))
+    assert sandbox_runtime.enabled() is False
+    monkeypatch.setattr(Networks, "get", original)
     os.utime(marker, (1, 1))
     assert sandbox_runtime.enabled() is False
 
+
+def test_approval_event_is_authorized_before_mutation(monkeypatch):
+    async def fake_supabase_user_id(token):
+        return token if token in {"approval-owner", "other-user"} else None
+
+    monkeypatch.setattr(app_module, "SUPABASE_URL", "https://auth.example.test")
+    monkeypatch.setattr(app_module, "SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+    monkeypatch.setattr(app_module, "supabase_user_id", fake_supabase_user_id)
+
+    owner = TestClient(app, headers={"Authorization": "Bearer approval-owner"})
+    other = TestClient(app, headers={"Authorization": "Bearer other-user"})
+    project = owner.post("/api/projects", json={"name": "Approval ownership"}).raise_for_status().json()
+
+    with db() as conn:
+        cursor = conn.execute(
+            "INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",
+            (project["id"], None, "approval_required",
+             '{"command":"echo safe","decision":"pending"}', now()),
+        )
+        event_id = cursor.lastrowid
+
+    denied = other.post(f"/api/approvals/{event_id}", json={"approve": True})
+    assert denied.status_code == 404
+    with db() as conn:
+        payload = conn.execute("SELECT data FROM events WHERE id=?", (event_id,)).fetchone()["data"]
+    assert '"decision":"pending"' in payload
+
+    approved = owner.post(f"/api/approvals/{event_id}", json={"approve": True})
+    assert approved.status_code == 200
+    assert approved.json()["decision"] == "approved"
+    repeated = owner.post(f"/api/approvals/{event_id}", json={"approve": False})
+    assert repeated.status_code == 409
+
+def test_idle_browser_cleanup_stops_only_stale_profiles(tmp_path, monkeypatch):
+    import os
+    import sandbox_runtime
+
+    class Container:
+        def __init__(self, project_id, agent_id):
+            self.labels = {"workspace": project_id, "agent": agent_id}
+            self.status = "running"
+            self.stopped = False
+
+        def reload(self):
+            return None
+
+        def stop(self, timeout=5):
+            self.stopped = True
+            self.status = "exited"
+
+    class Containers:
+        def __init__(self, items):
+            self.items = items
+
+        def list(self, all=True, filters=None):
+            return self.items
+
+    old = Container("project-old", "agent-old")
+    recent = Container("project-recent", "default-project-recent")
+    old_marker = tmp_path / "agent-workspaces" / "project-old" / "agent-old" / ".skysource" / "browser.last_used"
+    recent_marker = tmp_path / "workspaces" / "project-recent" / ".skysource" / "browser.last_used"
+    old_marker.parent.mkdir(parents=True)
+    recent_marker.parent.mkdir(parents=True)
+    old_marker.touch()
+    recent_marker.touch()
+    os.utime(old_marker, (1, 1))
+
+    class Docker:
+        containers = Containers([old, recent])
+
+    monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sandbox_runtime, "enabled", lambda: True)
+    monkeypatch.setattr(sandbox_runtime, "_client", lambda: Docker())
+
+    assert sandbox_runtime.cleanup_idle_browsers(900) == 1
+    assert old.stopped is True
+    assert recent.stopped is False
+
+def test_terminal_cwd_is_persistent_and_confined_to_agent_workspace(tmp_path):
+    import sandbox_runtime
+
+    (tmp_path / ".skysource").mkdir()
+    (tmp_path / "repos" / "demo").mkdir(parents=True)
+    state = tmp_path / ".skysource" / "terminal.cwd"
+    state.write_text("repos/demo")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace/repos/demo"
+
+    state.write_text("../../outside")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"
+    state.write_text("/etc")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"
+
+    outside = tmp_path.parent / "outside-workspace"
+    outside.mkdir(exist_ok=True)
+    (tmp_path / "escape").symlink_to(outside, target_is_directory=True)
+    state.write_text("escape")
+    assert sandbox_runtime._container_cwd(tmp_path) == "/workspace"

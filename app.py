@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
-from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
+from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot, cleanup_idle_browsers as sandbox_cleanup_idle_browsers
 from github_runtime import clone_repository as github_clone, commit_files as github_commit, create_branch as github_create_branch, create_pull_request as github_create_pr
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -73,6 +73,7 @@ async def access_control(request: Request, call_next):
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
 RUNNING_OWNER: dict[str, str | None] = {}
+SCHEDULER_LOCK = asyncio.Lock()
 SOCKETS: dict[str, set[WebSocket]] = {}
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -325,22 +326,23 @@ async def tasks(pid:str):
 @app.post("/api/chat")
 async def chat(x:ChatIn):
     agent_workspace(x.project_id,x.agent_id)
-    owner_id = OWNER_ID.get()
-    if owner_id and len(RUNNING) >= 4:
-        raise HTTPException(429, "SkySource is at its current free-host capacity. Wait for an active run to finish and try again.")
-    if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
-        raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
     if not x.message.strip(): raise HTTPException(400,"Message is empty")
     with db() as c:
         agent=c.execute("SELECT id FROM agents WHERE id=? AND project_id=?",(x.agent_id,x.project_id)).fetchone() if x.agent_id else c.execute("SELECT id FROM agents WHERE project_id=? ORDER BY created LIMIT 1",(x.project_id,)).fetchone()
         if not agent: raise HTTPException(404,"Agent not found in this workspace.")
         aid=agent["id"]
-    tid=uuid.uuid4().hex
-    with db() as c:
-        c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
-        c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
-    RUNNING_OWNER[tid] = owner_id
-    RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
+    owner_id = OWNER_ID.get()
+    async with SCHEDULER_LOCK:
+        if owner_id and len(RUNNING) >= 4:
+            raise HTTPException(429, "SkySource is at its current free-host capacity. Wait for an active run to finish and try again.")
+        if owner_id and sum(1 for value in RUNNING_OWNER.values() if value == owner_id) >= 2:
+            raise HTTPException(429, "This account already has two active agent runs. Wait for one to finish before starting another.")
+        tid=uuid.uuid4().hex
+        with db() as c:
+            c.execute("INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",(uuid.uuid4().hex,x.project_id,"user",x.message,now(),aid))
+            c.execute("INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",(tid,x.project_id,x.message,"queued",now(),now(),None,aid))
+        RUNNING_OWNER[tid] = owner_id
+        RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
 
 @app.post("/api/orchestrate")
@@ -359,26 +361,28 @@ async def orchestrate(x: TeamIn):
     if len(rows) != 2:
         raise HTTPException(404, "One or more selected agents do not belong to this workspace.")
     owner_id = OWNER_ID.get()
-    if owner_id:
-        active_for_user = sum(1 for value in RUNNING_OWNER.values() if value == owner_id)
-        if len(RUNNING) + 2 > 4 or active_for_user + 2 > 2:
-            raise HTTPException(429, "There is not enough free-host capacity for a two-agent run. Finish active tasks and try again.")
-    queued = []
     for aid in agent_ids:
         agent_workspace(x.project_id, aid)
-        tid = uuid.uuid4().hex
-        with db() as c:
-            c.execute(
-                "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
-                (uuid.uuid4().hex, x.project_id, "user", x.message, now(), aid),
-            )
-            c.execute(
-                "INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",
-                (tid, x.project_id, x.message, "queued", now(), now(), None, aid),
-            )
-        RUNNING_OWNER[tid] = owner_id
-        RUNNING[tid] = asyncio.create_task(run_agent(tid, x.project_id, aid, x.message))
-        queued.append({"task_id": tid, "agent_id": aid, "status": "queued"})
+    queued = []
+    async with SCHEDULER_LOCK:
+        if owner_id:
+            active_for_user = sum(1 for value in RUNNING_OWNER.values() if value == owner_id)
+            if len(RUNNING) + 2 > 4 or active_for_user + 2 > 2:
+                raise HTTPException(429, "There is not enough free-host capacity for a two-agent run. Finish active tasks and try again.")
+        for aid in agent_ids:
+            tid = uuid.uuid4().hex
+            with db() as c:
+                c.execute(
+                    "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, x.project_id, "user", x.message, now(), aid),
+                )
+                c.execute(
+                    "INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",
+                    (tid, x.project_id, x.message, "queued", now(), now(), None, aid),
+                )
+            RUNNING_OWNER[tid] = owner_id
+            RUNNING[tid] = asyncio.create_task(run_agent(tid, x.project_id, aid, x.message))
+            queued.append({"task_id": tid, "agent_id": aid, "status": "queued"})
     return {"tasks": queued, "mode": "parallel"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
@@ -386,24 +390,28 @@ async def terminal(x:TerminalIn):
     aid=resolve_agent_id(x.project_id,x.agent_id)
     root=agent_workspace(x.project_id,aid)
     if not x.command.strip() or len(x.command)>4000: raise HTTPException(400,"Enter a command under 4,000 characters.")
-    if OWNER_ID.get():
-        if not await wait_for_shell_approval(x.project_id, aid, x.command):
-            raise HTTPException(403, "Terminal command denied or approval timed out.")
-        try:
-            result = await sandbox_exec(x.project_id, aid, root, x.command)
-        except Exception as exc:
-            raise HTTPException(503, str(exc)) from exc
-        await event(x.project_id, "terminal_output", {"command": x.command, **result, "agent_id": aid})
-        return result
-    if not await wait_for_shell_approval(x.project_id,aid,x.command):
-        raise HTTPException(403,"Terminal command denied or approval timed out.")
-    proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
-    try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
-    except asyncio.TimeoutError:
-        proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
-    result=output.decode(errors="replace")[-16000:]
-    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":aid})
-    return {"output":result,"exit_code":proc.returncode}
+    # A direct terminal command must not race an agent run over the same cwd,
+    # files or browser-backed development session.
+    lock=AGENT_LOCKS.setdefault(x.project_id+":"+aid,asyncio.Lock())
+    async with lock:
+        if OWNER_ID.get():
+            if not await wait_for_shell_approval(x.project_id, aid, x.command):
+                raise HTTPException(403, "Terminal command denied or approval timed out.")
+            try:
+                result = await sandbox_exec(x.project_id, aid, root, x.command)
+            except Exception as exc:
+                raise HTTPException(503, str(exc)) from exc
+            await event(x.project_id, "terminal_output", {"command": x.command, **result, "agent_id": aid})
+            return result
+        if not await wait_for_shell_approval(x.project_id,aid,x.command):
+            raise HTTPException(403,"Terminal command denied or approval timed out.")
+        proc=await asyncio.create_subprocess_exec("bash","-lc",x.command,cwd=str(root),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        try: output,_=await asyncio.wait_for(proc.communicate(),timeout=120)
+        except asyncio.TimeoutError:
+            proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
+        result=output.decode(errors="replace")[-16000:]
+        await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":aid})
+        return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
     with db() as c: owned = c.execute("SELECT project_id FROM tasks WHERE id=?", (tid,)).fetchone()
@@ -415,13 +423,25 @@ async def cancel(tid:str):
     return {"status":"cancelled"}
 @app.post("/api/approvals/{eid}")
 async def approval(eid:int,decision:dict):
+    # Authorize against the owning workspace before mutating the approval event.
     with db() as c:
-        r=c.execute("SELECT * FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
-        if not r: raise HTTPException(404,"Approval not found")
-        project_row = r["project_id"]
-        d=json.loads(r["data"]); d["decision"]="approved" if decision.get("approve") else "denied"
-        c.execute("UPDATE events SET data=? WHERE id=?",(json.dumps(d),eid))
-    workspace(project_row)
+        r=c.execute("SELECT project_id FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
+    if not r: raise HTTPException(404,"Approval not found")
+    workspace(r["project_id"])
+    with db() as c:
+        current=c.execute("SELECT data FROM events WHERE id=? AND type='approval_required'",(eid,)).fetchone()
+        if not current: raise HTTPException(404,"Approval not found")
+        d=json.loads(current["data"])
+        if d.get("decision") != "pending":
+            raise HTTPException(409,"This approval has already been decided.")
+        d["decision"]="approved" if decision.get("approve") else "denied"
+        changed = c.execute(
+            "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+            "AND json_extract(data, '$.decision')='pending'",
+            (json.dumps(d),eid),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(409,"This approval has already been decided.")
     waiter=APPROVALS.pop(eid,None)
     if waiter and not waiter.done(): waiter.set_result(bool(decision.get("approve")))
     return {"decision":d["decision"]}
@@ -443,7 +463,32 @@ async def wait_for_shell_approval(pid,aid,command,task_id=None):
         return bool(await asyncio.wait_for(future,timeout=900))
     except asyncio.TimeoutError:
         APPROVALS.pop(eid,None)
+        with db() as c:
+            current=c.execute("SELECT data FROM events WHERE id=?",(eid,)).fetchone()
+            if current:
+                payload=json.loads(current["data"])
+                if payload.get("decision")=="pending":
+                    payload["decision"]="expired"
+                    c.execute(
+                        "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+                        "AND json_extract(data, '$.decision')='pending'",
+                        (json.dumps(payload),eid),
+                    )
         return False
+    except asyncio.CancelledError:
+        APPROVALS.pop(eid,None)
+        with db() as c:
+            current=c.execute("SELECT data FROM events WHERE id=?",(eid,)).fetchone()
+            if current:
+                payload=json.loads(current["data"])
+                if payload.get("decision")=="pending":
+                    payload["decision"]="cancelled"
+                    c.execute(
+                        "UPDATE events SET data=? WHERE id=? AND type='approval_required' "
+                        "AND json_extract(data, '$.decision')='pending'",
+                        (json.dumps(payload),eid),
+                    )
+        raise
 
 TOOLS=[
  {"type":"function","function":{"name":"shell","description":"Run a command in the project workspace. Use for tests, builds and developer tools. Commands are subject to approval policy.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
@@ -718,8 +763,22 @@ async def download_file(pid: str, path: str, agent_id: str | None = None):
     target = safe_path(pid, path, agent_id)
     if not target.is_file(): raise HTTPException(404, "File not found.")
     return FileResponse(target, filename=target.name)
+SANDBOX_CLEANUP_TASK: asyncio.Task | None = None
+
+
+async def sandbox_cleanup_loop():
+    while True:
+        await asyncio.to_thread(sandbox_cleanup_idle_browsers, 900)
+        await asyncio.sleep(60)
+
+
 @app.on_event("startup")
 async def resume_queued():
+    global SANDBOX_CLEANUP_TASK
+    if os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true":
+        # The host firewall service may start just after this container. The
+        # cleanup loop keeps checking and activates only once the guard is ready.
+        SANDBOX_CLEANUP_TASK = asyncio.create_task(sandbox_cleanup_loop())
     with db() as c:
         rows = c.execute(
             "SELECT tasks.id,tasks.project_id,tasks.prompt,tasks.agent_id,projects.owner_id "
@@ -739,4 +798,10 @@ async def resume_queued():
 
 @app.on_event("shutdown")
 async def shutdown_browsers():
+    if SANDBOX_CLEANUP_TASK:
+        SANDBOX_CLEANUP_TASK.cancel()
+        try:
+            await SANDBOX_CLEANUP_TASK
+        except asyncio.CancelledError:
+            pass
     await close_browsers()

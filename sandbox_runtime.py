@@ -1,7 +1,8 @@
 """Per-agent Docker sandboxes for cloud accounts.
 
-Shell containers have no network. Browser containers have only an internal Docker
-network attachment, no host ports, no Docker socket, and a dedicated workspace.
+Shell containers use a dedicated egress-only network guarded by host firewall
+rules. Browser containers have no host ports or Docker socket and use a
+dedicated per-agent workspace/profile.
 """
 import asyncio
 import hashlib
@@ -24,6 +25,11 @@ HOST_DATA_DIR = os.getenv("SKYSOURCE_HOST_DATA_DIR", "").strip()
 _lock = threading.RLock()
 _docker_client = None
 
+def _network_subnet(network) -> str:
+    configs = network.attrs.get("IPAM", {}).get("Config") or []
+    return str(configs[0].get("Subnet", "")) if configs else ""
+
+
 def enabled() -> bool:
     if os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() != "true":
         return False
@@ -32,8 +38,27 @@ def enabled() -> bool:
     marker = DATA_DIR / ".egress-guard-ready"
     try:
         boot_time = time.time() - float(Path("/proc/uptime").read_text().split()[0])
-        return marker.is_file() and marker.stat().st_mtime >= boot_time
-    except (OSError, ValueError, IndexError):
+        if not marker.is_file() or marker.stat().st_mtime < boot_time:
+            return False
+        recorded = dict(
+            line.split("=", 1) for line in marker.read_text().splitlines() if "=" in line
+        )
+        if recorded.get("app_network") != NETWORK or recorded.get("shell_network") != SHELL_NETWORK:
+            return False
+        client = _client()
+        app_network = client.networks.get(NETWORK)
+        shell_network = client.networks.get(SHELL_NETWORK)
+        options = shell_network.attrs.get("Options") or {}
+        return (
+            options.get("com.docker.network.bridge.enable_icc") == "false"
+            and recorded.get("app_subnet") == _network_subnet(app_network)
+            and recorded.get("shell_subnet") == _network_subnet(shell_network)
+            and bool(recorded.get("app_subnet"))
+            and bool(recorded.get("shell_subnet"))
+        )
+    except Exception:
+        # Fail closed if Docker, the firewall marker, or either network cannot
+        # be verified. Never create a replacement network without host rules.
         return False
 
 def _identity(project_id: str, agent_id: str) -> str:
@@ -52,9 +77,13 @@ def _paths(workspace: Path):
         token = token_path.read_text().strip()
     else:
         token = secrets.token_urlsafe(32)
-        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as stream:
-            stream.write(token)
+        try:
+            fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as stream:
+                stream.write(token)
+        except FileExistsError:
+            # Another request for this agent created the token concurrently.
+            token = token_path.read_text().strip()
     if len(token) < 32:
         raise RuntimeError("The agent sandbox token is invalid.")
     return host_workspace, token
@@ -70,16 +99,19 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
         raise RuntimeError("Per-agent Docker sandboxing is not enabled on this host.")
     host_workspace, token = _paths(workspace)
     suffix = _identity(project_id, agent_id)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()[:20]
     name = f"skysource-{kind}-{suffix}"
     with _lock:
         client = _client()
+        if kind == "browser":
+            (workspace / ".skysource" / "browser.last_used").touch()
         try:
             desired_image_id = client.images.get(IMAGE).id
         except ImageNotFound as exc:
             raise RuntimeError("The isolated SkySource sandbox image has not been built on this host.") from exc
         try:
             container = client.containers.get(name)
-            if container.image.id != desired_image_id:
+            if container.image.id != desired_image_id or container.labels.get("token_hash") != token_hash:
                 container.remove(force=True)
                 container = None
         except NotFound:
@@ -94,7 +126,7 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
                 working_dir="/workspace",
                 volumes={str(host_workspace): {"bind": "/workspace", "mode": "rw"}},
                 environment=environment,
-                labels={"app": "skysource", "kind": kind, "workspace": project_id, "agent": agent_id},
+                labels={"app": "skysource", "kind": kind, "workspace": project_id, "agent": agent_id, "token_hash": token_hash},
                 mem_limit="768m",
                 nano_cpus=500_000_000,
                 pids_limit=128,
@@ -107,10 +139,9 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
             )
             if kind == "shell":
                 options["command"] = ["sleep", "infinity"]
-                try:
-                    client.networks.get(SHELL_NETWORK)
-                except NotFound:
-                    client.networks.create(name=SHELL_NETWORK, driver="bridge", options={"com.docker.network.bridge.enable_icc": "false"})
+                # enabled() has already verified this network against the
+                # boot-time firewall marker. Do not recreate it here.
+                client.networks.get(SHELL_NETWORK)
                 options["network"] = SHELL_NETWORK
             else:
                 options["command"] = ["python", "/opt/skysource-agent/server.py"]
@@ -124,16 +155,44 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
         container.reload()
         return container, token
 
+def _container_cwd(workspace: Path) -> str:
+    state = workspace / ".skysource" / "terminal.cwd"
+    try:
+        relative = state.read_text().strip().replace("\\", "/")
+        if not relative:
+            return "/workspace"
+        path = Path(relative)
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            return "/workspace"
+        root = workspace.resolve()
+        target = (root / path).resolve()
+        if not target.is_relative_to(root) or not target.is_dir():
+            return "/workspace"
+        relative_target = target.relative_to(root)
+        return "/workspace" if str(relative_target) == "." else "/workspace/" + relative_target.as_posix()
+    except OSError:
+        return "/workspace"
+
+
 async def exec_command(project_id: str, agent_id: str, workspace: Path, command: str):
     if not command.strip() or len(command) > 4000:
         raise ValueError("Enter a command under 4,000 characters.")
     def run():
         container, _ = _ensure(project_id, agent_id, workspace, "shell")
-        wrapped = "set -o pipefail; timeout 120s bash -lc " + shlex.quote(command) + " 2>&1 | head -c 16000"
+        cwd = _container_cwd(workspace)
+        command_with_cwd = (
+            command
+            + "\n__skysource_status=$?; "
+            + "case \"$PWD\" in "
+            + "/workspace) : > /workspace/.skysource/terminal.cwd ;; "
+            + "/workspace/*) printf '%s' \"$PWD\" | cut -c11- > /workspace/.skysource/terminal.cwd ;; "
+            + "esac; exit \"$__skysource_status\""
+        )
+        wrapped = "ulimit -c 0 -f 204800 -n 256; set -o pipefail; timeout 120s bash -lc " + shlex.quote(command_with_cwd) + " 2>&1 | head -c 16000"
         result = container.exec_run(
             ["bash", "-lc", wrapped],
             user="10001:10001",
-            workdir="/workspace",
+            workdir=cwd,
             environment={"HOME": "/workspace/.home"},
             demux=True,
         )
@@ -188,3 +247,41 @@ async def browser_screenshot(project_id: str, agent_id: str, workspace: Path, da
     path = folder / "latest.png"
     path.write_bytes(base64.b64decode(result["png"], validate=True))
     return str(path)
+
+
+def cleanup_idle_browsers(idle_seconds: int = 900) -> int:
+    """Stop idle browser containers while preserving their mounted profiles."""
+    if not enabled():
+        return 0
+    stopped = 0
+    cutoff = time.time() - idle_seconds
+    with _lock:
+        try:
+            containers = _client().containers.list(
+                all=True, filters={"label": ["app=skysource", "kind=browser"]}
+            )
+        except Exception:
+            return 0
+        for container in containers:
+            labels = container.labels or {}
+            project_id = labels.get("workspace", "")
+            agent_id = labels.get("agent", "")
+            if not project_id or not agent_id:
+                continue
+            if agent_id == "default-" + project_id:
+                workspace = DATA_DIR / "workspaces" / project_id
+            else:
+                workspace = DATA_DIR / "agent-workspaces" / project_id / agent_id
+            marker = workspace / ".skysource" / "browser.last_used"
+            try:
+                last_used = marker.stat().st_mtime
+            except OSError:
+                last_used = 0
+            try:
+                container.reload()
+                if container.status == "running" and last_used < cutoff:
+                    container.stop(timeout=5)
+                    stopped += 1
+            except Exception:
+                continue
+    return stopped
