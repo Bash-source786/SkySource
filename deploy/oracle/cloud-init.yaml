@@ -35,6 +35,8 @@ write_files:
       OLLAMA_MODEL=qwen3:1.7b
       AUTO_APPROVE=false
       SKYSOURCE_ACCESS_TOKEN=${TOKEN}
+      SUPABASE_URL=https://vemddzmdagamlvbiorvq.supabase.co
+      SUPABASE_PUBLISHABLE_KEY=sb_publishable_XsLp4pxDieJwV3F9M_5tpQ_hd4nXCzF
       SKYSOURCE_SANDBOX_ENABLED=true
       SKYSOURCE_EGRESS_GUARD_READY=true
       SKYSOURCE_SANDBOX_IMAGE=skysource-agent-sandbox:latest
