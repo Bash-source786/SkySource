@@ -183,7 +183,7 @@ class BrowserNavigateIn(BaseModel): url:str
 async def home(): return FileResponse(ROOT/"static/index.html")
 @app.get("/api/health")
 async def health():
-    return {"ok":True,"name":"SkySource","version":"0.2.0","runtime":"single-host","model_provider":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1"))}
+    return {"ok":True,"name":"SkySource","version":"0.3.0","runtime":"single-host","auth_mode":"supabase" if SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY else "token","model_provider":setting("base_url",os.getenv("MODEL_BASE_URL","http://ollama:11434/v1"))}
 @app.get("/api/projects")
 async def projects():
     owner_id = OWNER_ID.get()
