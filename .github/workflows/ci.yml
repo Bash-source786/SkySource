@@ -21,7 +21,7 @@ jobs:
           node --check static/auth.js
       - name: Runtime and API tests
         run: |
-          python -m py_compile app.py browser_runtime.py sandbox_runtime.py skysource.py deploy/sandbox/server.py deploy/sandbox/smoke.py
+          python -m py_compile app.py browser_runtime.py sandbox_runtime.py github_runtime.py skysource.py deploy/sandbox/server.py deploy/sandbox/smoke.py
           pytest -q
 
       - name: Validate Oracle deployment files
