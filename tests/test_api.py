@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from app import app
+from app import app, db, now
 
 client = TestClient(app, headers={"Authorization": "Bearer test-token-0123456789abcdef0123456789abcdef"})
 
@@ -98,3 +98,22 @@ def test_agents_have_separate_file_workspaces():
     })
     assert terminal.status_code == 200
     assert f"/agents/{specialist}" in terminal.json()["output"]
+
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+            ("msg-default-"+pid,pid,"user","default-only",now(),default_agent),
+        )
+        conn.execute(
+            "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+            ("msg-specialist-"+pid,pid,"user","specialist-only",now(),specialist),
+        )
+
+    default_history = client.get(
+        f"/api/projects/{pid}/messages?agent_id={default_agent}"
+    ).raise_for_status().json()
+    specialist_history = client.get(
+        f"/api/projects/{pid}/messages?agent_id={specialist}"
+    ).raise_for_status().json()
+    assert [m["content"] for m in default_history] == ["default-only"]
+    assert [m["content"] for m in specialist_history] == ["specialist-only"]
