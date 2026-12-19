@@ -44,7 +44,7 @@ write_files:
         chmod 0600 .env
       fi
 
-      install -d -m 0750 data
+      install -d -o 10001 -g 10001 -m 0750 data
       docker build -f deploy/sandbox/Dockerfile -t skysource-agent-sandbox:latest deploy/sandbox
       docker compose -f docker-compose.yml up -d --build
       echo "SkySource initialised. Run /opt/skysource/deploy/oracle/setup-duckdns.sh after SSH login to enable HTTPS."
