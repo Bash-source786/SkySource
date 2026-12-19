@@ -38,7 +38,9 @@ services:
       MODEL_NAME: ${MODEL_NAME:-qwen3:4b}
       MODEL_API_KEY: ${MODEL_API_KEY:-ollama}
       AUTO_APPROVE: ${AUTO_APPROVE:-false}
-      SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:?Generate a token and set SKYSOURCE_ACCESS_TOKEN in .env}
+      SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
