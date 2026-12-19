@@ -31,8 +31,11 @@ iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 169.254.0.0/16 -j DROP
 iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 10.0.0.0/8 -j DROP
 iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 172.16.0.0/12 -j DROP
 iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 192.168.0.0/16 -j DROP
+iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 100.64.0.0/10 -j DROP
+iptables -A SKYSOURCE-EGRESS -s "$SHELL_SUBNET" -d 198.18.0.0/15 -j DROP
 iptables -A SKYSOURCE-EGRESS -j RETURN
 iptables -C DOCKER-USER -j SKYSOURCE-EGRESS 2>/dev/null || iptables -I DOCKER-USER 1 -j SKYSOURCE-EGRESS
+iptables -C INPUT -s "$SHELL_SUBNET" -j DROP 2>/dev/null || iptables -I INPUT 1 -s "$SHELL_SUBNET" -j DROP
 install -d -o 10001 -g 10001 -m 0750 /opt/skysource/data
 touch "$READY_FILE"
 chmod 0644 "$READY_FILE"
