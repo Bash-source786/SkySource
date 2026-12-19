@@ -82,6 +82,7 @@ class StudioMarkupTests(unittest.TestCase):
         html = Path("studio/index.html").read_text(encoding="utf-8")
         manifest = Path("studio/manifest.webmanifest").read_text(encoding="utf-8")
         worker = Path("studio/sw.js").read_text(encoding="utf-8")
+        css = Path("studio/styles.css").read_text(encoding="utf-8")
         self.assertIn('rel="manifest"', html)
         self.assertIn('rel="apple-touch-icon"', html)
         self.assertIn('"display":"standalone"', manifest)
@@ -91,6 +92,8 @@ class StudioMarkupTests(unittest.TestCase):
         self.assertIn("self.clients.claim()", worker)
         self.assertIn("request.mode==='navigate'", worker)
         self.assertIn("SkySource is offline", worker)
+        self.assertIn("env(safe-area-inset-top)", css)
+        self.assertIn("env(safe-area-inset-bottom)", css)
 
 
 if __name__ == "__main__":
