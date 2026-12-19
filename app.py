@@ -93,7 +93,7 @@ def init():
         CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,agent_id TEXT NOT NULL,content TEXT NOT NULL,created TEXT NOT NULL);
         """)
         if not c.execute("SELECT 1 FROM projects LIMIT 1").fetchone():
-            pid="default"; c.execute("INSERT INTO projects VALUES(?,?,?)",(pid,"My workspace",now()))
+            pid="default"; c.execute("INSERT INTO projects(id,name,created,owner_id) VALUES(?,?,?,NULL)",(pid,"My workspace",now()))
             (WORKSPACES/pid).mkdir(exist_ok=True)
         project_columns=[r["name"] for r in c.execute("PRAGMA table_info(projects)").fetchall()]
         if "owner_id" not in project_columns: c.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT")
