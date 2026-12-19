@@ -1,3 +1,4 @@
+import asyncio
 import app as app_module
 from fastapi.testclient import TestClient
 from app import app, db, now
@@ -81,6 +82,12 @@ def test_agents_have_separate_file_workspaces(monkeypatch):
     )
     assert response.status_code == 200
 
+    uploaded = client.post(f"/api/upload/{pid}?agent_id={specialist}", files={"file": ("uploaded.txt", b"uploaded content", "text/plain")})
+    assert uploaded.status_code == 200
+    downloaded = client.get(f"/api/download/{pid}?path=uploaded.txt&agent_id={specialist}")
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"uploaded content"
+
     specialist_file = client.get(
         f"/api/file/{pid}?path=only-specialist.txt&agent_id={specialist}"
     )
@@ -137,3 +144,102 @@ def test_terminal_requires_approval(monkeypatch):
     assert response.status_code == 403
     files = client.get(f"/api/files/{project['id']}").raise_for_status().json()
     assert all(item["name"] != "must-not-exist.txt" for item in files)
+
+def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
+    async def fake_supabase_user_id(token):
+        return token if token in {"user-a", "user-b"} else None
+
+    monkeypatch.setattr(app_module, "SUPABASE_URL", "https://auth.example.test")
+    monkeypatch.setattr(app_module, "SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+    monkeypatch.setattr(app_module, "supabase_user_id", fake_supabase_user_id)
+
+    user_a = TestClient(app, headers={"Authorization": "Bearer user-a"})
+    user_b = TestClient(app, headers={"Authorization": "Bearer user-b"})
+    created = user_a.post("/api/projects", json={"name": "A private workspace"})
+    assert created.status_code == 200
+    pid = created.json()["id"]
+
+    assert [p["id"] for p in user_a.get("/api/projects").json()] == [pid]
+    assert user_b.get("/api/projects").json() == []
+    assert user_b.get(f"/api/agents/{pid}").status_code == 404
+    with user_a.websocket_connect(f"/ws/{pid}", subprotocols=["skysource", "bearer.user-a"]) as socket:
+        socket.send_text("ping")
+    from fastapi import WebSocketDisconnect
+    try:
+        with user_b.websocket_connect(f"/ws/{pid}", subprotocols=["skysource", "bearer.user-b"]):
+            assert False, "another account must not subscribe to this workspace"
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4404
+    assert user_b.get(f"/api/projects/{pid}/tasks").status_code == 404
+    assert user_b.post(f"/api/tasks/not-a-task/cancel").status_code == 404
+    for index in range(4):
+        assert user_a.post("/api/projects", json={"name": f"Extra {index}"}).status_code == 200
+    assert user_a.post("/api/projects", json={"name": "Over quota"}).status_code == 429
+    for index in range(4):
+        response = user_a.post("/api/agents", json={"project_id": pid, "name": f"Agent {index}", "instructions": "Specialist"})
+        assert response.status_code == 200
+    assert user_a.post("/api/agents", json={"project_id": pid, "name": "Over quota", "instructions": "Specialist"}).status_code == 429
+    agents = user_a.get(f"/api/agents/{pid}").json()
+    async def fake_run_agent(task_id, *args, **kwargs):
+        app_module.RUNNING.pop(task_id, None)
+        app_module.RUNNING_OWNER.pop(task_id, None)
+    monkeypatch.setattr(app_module, "run_agent", fake_run_agent)
+    team = user_a.post("/api/orchestrate", json={"project_id": pid, "message": "Compare two approaches", "agent_ids": [agents[0]["id"], agents[1]["id"]]})
+    assert team.status_code == 200
+    assert len(team.json()["tasks"]) == 2
+    assert user_b.post("/api/orchestrate", json={"project_id": pid, "message": "steal", "agent_ids": [agents[0]["id"], agents[1]["id"]]}).status_code == 404
+    app_module.RUNNING.clear()
+    app_module.RUNNING_OWNER.clear()
+
+    user_a.put("/api/settings", json={"model": "user-a-model", "api_key": "user-a-secret-key", "github_token": "ghp-user-a-secret"})
+    user_b.put("/api/settings", json={"model": "user-b-model", "api_key": "user-b-secret-key"})
+    assert user_a.get("/api/settings").json()["model"] == "user-a-model"
+    assert user_b.get("/api/settings").json()["model"] == "user-b-model"
+    assert user_a.get("/api/settings").json()["has_key"] is True
+    assert user_a.get("/api/settings").json()["has_github_token"] is True
+    assert user_b.get("/api/settings").json()["has_github_token"] is False
+    assert user_b.get("/api/settings").json()["has_key"] is True
+    with db() as conn:
+        encrypted = conn.execute("SELECT value FROM user_settings WHERE owner_id=? AND key='api_key'", ("user-a",)).fetchone()["value"]
+    assert encrypted.startswith("enc:v1:")
+    assert "user-a-secret-key" not in encrypted
+    with db() as conn:
+        github_encrypted = conn.execute("SELECT value FROM user_settings WHERE owner_id=? AND key='github_token'", ("user-a",)).fetchone()["value"]
+    assert github_encrypted.startswith("enc:v1:")
+    assert "ghp-user-a-secret" not in github_encrypted
+    assert user_a.post("/api/terminal", json={"project_id": pid, "command": "id"}).status_code == 503
+    assert user_a.put("/api/settings", json={"base_url": "https://127.0.0.1:8000/v1"}).status_code == 400
+    app_module.RUNNING_OWNER.update({"active-a": "user-a", "active-b": "user-a"})
+    try:
+        limited = user_a.post("/api/chat", json={"project_id": pid, "message": "must be rate limited"})
+        assert limited.status_code == 429
+    finally:
+        app_module.RUNNING_OWNER.clear()
+
+def test_github_repository_validation_and_workspace_boundary(tmp_path):
+    from github_runtime import _repo, clone_repository
+    assert _repo("owner/repository") == "owner/repository"
+    try:
+        _repo("../outside")
+        assert False, "invalid repository names must be rejected"
+    except ValueError:
+        pass
+    try:
+        asyncio.run(clone_repository(tmp_path, "owner/repository", destination="../../outside"))
+        assert False, "repository extraction must stay inside the agent workspace"
+    except ValueError:
+        pass
+
+def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
+    import os
+    import sandbox_runtime
+    monkeypatch.setenv("SKYSOURCE_SANDBOX_ENABLED", "true")
+    monkeypatch.setenv("SKYSOURCE_EGRESS_GUARD_READY", "true")
+    monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    assert sandbox_runtime.enabled() is False
+    marker = tmp_path / ".egress-guard-ready"
+    marker.write_text("ready")
+    assert sandbox_runtime.enabled() is True
+    os.utime(marker, (1, 1))
+    assert sandbox_runtime.enabled() is False
+

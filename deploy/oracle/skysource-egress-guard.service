@@ -1,0 +1,16 @@
+[Unit]
+Description=Restrict outbound networking from SkySource agent shell containers
+Requires=docker.service
+After=docker.service
+PartOf=docker.service
+EnvironmentFile=-/opt/skysource/.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/skysource-egress-guard
+ExecStop=/usr/bin/rm -f /opt/skysource/data/.egress-guard-ready
+ExecReload=/usr/local/sbin/skysource-egress-guard
+
+[Install]
+WantedBy=multi-user.target

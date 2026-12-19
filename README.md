@@ -9,10 +9,13 @@ SkySource currently has two distinct ways to use it. They share the project, but
 Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop, tablet or mobile browser.
 
 - Create multiple named agents with separate projects and conversations.
+- Run two specialist agents in parallel on the same task, each with its own files, memory and browser profile.
+- Clone public/private GitHub repositories, create branches, commit and push selected workspace files, and open pull requests using a per-user fine-grained token.
 - Configure each agent's role instructions, persistent memory and model preference.
 - Sign in with email/password to sync agent settings, memory, files and conversations across devices.
 - Choose an AI provider/model and use your own provider key. Keys stay in the current browser session and are not uploaded or synced.
 - Edit project files, export projects and preview HTML/CSS/JavaScript in an isolated iframe.
+- Use browser speech recognition for voice input and device text-to-speech for spoken replies where the browser supports them.
 - Public self-service registration; usage is subject to Supabase, hosting and model-provider limits.
 
 **Important boundary:** Hosted Studio is a cloud-synced browser coding workspace, not a remote computer. The agent loop and preview run in the browser. It does not currently provide a hosted Linux terminal, Node/npm processes, isolated per-agent cloud computers, remote browser automation or durable background agents. AI coding requires a provider API key; free model availability and quotas depend on the provider. See [Studio setup and limitations](./studio/README.md) and [cloud account setup](./studio/CLOUD_SETUP.md).
@@ -104,7 +107,7 @@ For private remote access without opening a public port:
 
 Tailscale Serve makes the local web app available only to devices/users allowed by your tailnet; it does not make SkySource a public website. It proxies to the loopback-bound app and supplies HTTPS. See the [official Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve).
 
-The API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing, and rejects requests without the matching bearer token. Docker Compose requires the value to be set. If you deliberately expose SkySource publicly by another method, also put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
+The private API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects requests without the matching bearer token. For account-based deployments, set both `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; every protected HTTP and WebSocket request is then checked against Supabase Auth, and project/workspace/settings access is scoped to the authenticated user. The legacy shared token is not accepted as a bypass in account mode.
 
 ## Environment variables
 
@@ -117,13 +120,22 @@ The API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing, and rejects request
 | `OLLAMA_MODEL` | Model downloaded during first startup |
 | `DATA_DIR` | Persistent application data directory |
 | `AUTO_APPROVE` | Keep `false` to require shell approval |
-| `SKYSOURCE_ACCESS_TOKEN` | Required bearer token for every protected API and WebSocket connection |
+| `SKYSOURCE_ACCESS_TOKEN` | Private single-owner bearer token; ignored as a bypass when Supabase account mode is enabled |
+| `SUPABASE_URL` | Supabase project URL; set with the publishable key to enable account mode |
+| `SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key used to validate account sessions |
+| `CREDENTIAL_ENCRYPTION_KEY` | Optional Fernet key for provider credentials; if omitted, a 0600 key is generated in persistent `DATA_DIR` |
+| `SKYSOURCE_SANDBOX_ENABLED` | Set `true` after building the per-agent sandbox image and mounting the Docker socket |
+| `SKYSOURCE_EGRESS_GUARD_READY` | Set `true` only after the host firewall blocks private and metadata destinations from the shell network |
+| `SKYSOURCE_SANDBOX_IMAGE` | Isolated agent image (default `skysource-agent-sandbox:latest`) |
+| `SKYSOURCE_DOCKER_NETWORK` | Internal Compose network used only by the isolated browser container |
+| `SKYSOURCE_HOST_DATA_DIR` | Absolute host path to the persistent data folder, required for Docker bind mounts |
+| `DOCKER_GID` | Host Docker socket group ID added to the backend container |
 
 ## Security
 
 SkySource can execute shell commands and operate authenticated browser sessions. Run it on a dedicated machine or in the supplied container, keep shell approvals enabled, back up persistent data and never mount sensitive host paths into the agent workspace. Do not enable automatic shell approval on an internet-exposed service.
 
-The current app is designed for one trusted owner per installation. Workspaces are organizational boundaries, not security boundaries between strangers. Do not run a public shared instance for untrusted users until per-user authentication, per-agent sandbox isolation, encrypted credential storage, audit controls and resource quotas are implemented.
+Account mode validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider and GitHub API tokens at rest. The encryption key is stored separately in the persistent data directory; back it up with the database or saved credentials cannot be recovered. With `SKYSOURCE_SANDBOX_ENABLED=true`, cloud-account terminal commands run in per-agent containers on a dedicated egress network whose host firewall blocks the app network, private address ranges and cloud metadata, disables shell-container-to-shell-container communication, and allows public package registries; browser automation runs in a separate per-agent browser container with a dedicated profile and no published host port. Both have resource limits and no Docker socket. The backend's Docker socket is a privileged host capability, so keep the backend patched and never expose its internal port. Cloud mode is capacity-limited to four concurrent runs globally and two per account, five workspaces and 20 agents per account, with a 100 MB file-tool quota per agent workspace. Two-agent team runs use both per-account concurrent slots. Local private mode remains a trusted single-owner runtime.
 
 ### Experimental free cloud VM option
 

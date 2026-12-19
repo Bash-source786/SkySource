@@ -1,9 +1,12 @@
 name: CI
 on:
   push:
-    branches: [main, "ci/**"]
+    branches: [main, "ci/**", "feature/**"]
   pull_request:
     branches: [main]
+concurrency:
+  group: skysource-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -15,14 +18,19 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile app.py
       - run: python -c "from app import app; print(app.title)"
+      - name: Validate browser client JavaScript
+        run: |
+          node --check static/app.js
+          node --check static/auth.js
       - name: Runtime and API tests
         run: |
-          python -m py_compile app.py browser_runtime.py skysource.py
+          python -m py_compile app.py browser_runtime.py sandbox_runtime.py github_runtime.py skysource.py deploy/sandbox/server.py deploy/sandbox/smoke.py deploy/oracle/arm64-smoke.py
           pytest -q
 
       - name: Validate Oracle deployment files
         run: |
           bash -n deploy/oracle/setup-duckdns.sh
+          bash -n deploy/oracle/skysource-egress-guard.sh
           python -m pip install pyyaml
           python - <<'PY'
           from pathlib import Path
@@ -30,6 +38,7 @@ jobs:
           for path in (
               "deploy/oracle/cloud-init.yaml",
               "deploy/oracle/compose.override.yml",
+              "docker-compose.yml",
           ):
               yaml.safe_load(Path(path).read_text())
           PY
@@ -42,6 +51,14 @@ jobs:
         run: docker build --platform linux/arm64 -t skysource:ci .
       - name: Launch Chromium inside the ARM64 runtime image
         run: docker run --rm --entrypoint python skysource:ci /app/deploy/oracle/arm64-smoke.py
+      - name: Build the isolated agent sandbox on ARM64
+        run: docker build --platform linux/arm64 -f deploy/sandbox/Dockerfile -t skysource-agent-sandbox:ci deploy/sandbox
+      - name: Launch Chromium inside the isolated sandbox image
+        run: docker run --rm --entrypoint python skysource-agent-sandbox:ci /opt/skysource-agent/smoke.py
+      - name: Verify isolated shell workspace and toolchain
+        run: |
+          mkdir -p /tmp/skysource-agent-smoke && chmod 0777 /tmp/skysource-agent-smoke
+          docker run --rm --network none --read-only --user 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,size=128m -v /tmp/skysource-agent-smoke:/workspace skysource-agent-sandbox:ci bash -lc 'python --version && node --version && echo sandbox-ok > /workspace/check.txt && test "$(cat /workspace/check.txt)" = sandbox-ok'
       - name: Verify Ollama publishes an ARM64 image
         run: |
           docker manifest inspect ollama/ollama:latest | grep -q '"architecture": "arm64"'

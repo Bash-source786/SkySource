@@ -38,9 +38,20 @@ services:
       MODEL_NAME: ${MODEL_NAME:-qwen3:4b}
       MODEL_API_KEY: ${MODEL_API_KEY:-ollama}
       AUTO_APPROVE: ${AUTO_APPROVE:-false}
-      SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:?Generate a token and set SKYSOURCE_ACCESS_TOKEN in .env}
+      SKYSOURCE_ACCESS_TOKEN: ${SKYSOURCE_ACCESS_TOKEN:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      SKYSOURCE_SANDBOX_ENABLED: ${SKYSOURCE_SANDBOX_ENABLED:-false}
+      SKYSOURCE_EGRESS_GUARD_READY: ${SKYSOURCE_EGRESS_GUARD_READY:-false}
+      SKYSOURCE_SANDBOX_IMAGE: ${SKYSOURCE_SANDBOX_IMAGE:-skysource-agent-sandbox:latest}
+      SKYSOURCE_DOCKER_NETWORK: ${SKYSOURCE_DOCKER_NETWORK:-skysource_default}
+      SKYSOURCE_SHELL_NETWORK: ${SKYSOURCE_SHELL_NETWORK:-skysource-agent-egress}
+      SKYSOURCE_HOST_DATA_DIR: ${SKYSOURCE_HOST_DATA_DIR:-/opt/skysource/data}
+    group_add:
+      - "${DOCKER_GID:-999}"
     volumes:
       - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
 
 volumes:
