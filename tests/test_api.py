@@ -155,6 +155,14 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
     assert [p["id"] for p in user_a.get("/api/projects").json()] == [pid]
     assert user_b.get("/api/projects").json() == []
     assert user_b.get(f"/api/agents/{pid}").status_code == 404
+    with user_a.websocket_connect(f"/ws/{pid}", subprotocols=["skysource", "bearer.user-a"]) as socket:
+        socket.send_text("ping")
+    from fastapi import WebSocketDisconnect
+    try:
+        with user_b.websocket_connect(f"/ws/{pid}", subprotocols=["skysource", "bearer.user-b"]):
+            assert False, "another account must not subscribe to this workspace"
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4404
     assert user_b.get(f"/api/projects/{pid}/tasks").status_code == 404
     assert user_b.post(f"/api/tasks/not-a-task/cancel").status_code == 404
     for index in range(4):
