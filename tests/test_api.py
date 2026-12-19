@@ -1,3 +1,4 @@
+import asyncio
 import app as app_module
 from fastapi.testclient import TestClient
 from app import app, db, now
@@ -214,3 +215,18 @@ def test_supabase_users_cannot_access_each_others_workspaces(monkeypatch):
         assert limited.status_code == 429
     finally:
         app_module.RUNNING_OWNER.clear()
+
+def test_github_repository_validation_and_workspace_boundary(tmp_path):
+    from github_runtime import _repo, clone_repository
+    assert _repo("owner/repository") == "owner/repository"
+    try:
+        _repo("../outside")
+        assert False, "invalid repository names must be rejected"
+    except ValueError:
+        pass
+    try:
+        asyncio.run(clone_repository(tmp_path, "owner/repository", destination="../../outside"))
+        assert False, "repository extraction must stay inside the agent workspace"
+    except ValueError:
+        pass
+
