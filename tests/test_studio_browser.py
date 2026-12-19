@@ -108,6 +108,8 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             url = os.environ.get("SKYSOURCE_TEST_URL", "http://127.0.0.1:8000")
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_selector("#projectList .project-item")
+            page.locator("#installApp").click()
+            self.assertIn("Add to Home Screen", page.locator("#toast").inner_text())
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
             for width, height in ((320, 640), (768, 1024), (844, 390)):
                 page.set_viewport_size({"width": width, "height": height})
