@@ -109,6 +109,15 @@ class StudioBrowserSmokeTests(unittest.TestCase):
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_selector("#projectList .project-item")
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            for width, height in ((320, 640), (768, 1024), (844, 390)):
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_timeout(100)
+                self.assertLessEqual(
+                    page.evaluate("document.documentElement.scrollWidth"),
+                    width,
+                    f"Horizontal overflow at {width}x{height}",
+                )
+            page.set_viewport_size({"width": 390, "height": 844})
             page.locator('.tab[data-tab="terminal"]').click()
             self.assertTrue(page.locator("#terminalPane").is_visible())
             page.locator("#settingsTop").click()
