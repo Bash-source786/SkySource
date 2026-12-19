@@ -41,15 +41,6 @@ jobs:
       - name: Build the runtime image on native ARM64
         run: docker build --platform linux/arm64 -t skysource:ci .
       - name: Launch Chromium inside the ARM64 runtime image
-        run: |
-          docker run --rm --entrypoint python skysource:ci -c 'import asyncio; from playwright.async_api import async_playwright
-async def main():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
-        page = await browser.new_page()
-        await page.set_content("<title>SkySource ARM64 smoke test</title>")
-        assert await page.title() == "SkySource ARM64 smoke test"
-        await browser.close()
-asyncio.run(main())'
+        run: docker run --rm --entrypoint python skysource:ci /app/deploy/oracle/arm64-smoke.py
       - name: Verify Ollama publishes an ARM64 image
         run: docker manifest inspect ollama/ollama:latest | grep -q '"architecture": "arm64"'
