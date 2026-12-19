@@ -1,4 +1,4 @@
-import asyncio, json, os, sqlite3, uuid
+import asyncio, json, os, secrets, sqlite3, uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,8 +20,17 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 ACCESS_TOKEN = os.getenv("SKYSOURCE_ACCESS_TOKEN", "").strip()
 @app.middleware("http")
 async def access_control(request:Request, call_next):
-    if ACCESS_TOKEN and request.url.path.startswith("/api/") and request.url.path != "/api/health":
-        if request.headers.get("authorization","") != "Bearer "+ACCESS_TOKEN:
+    # The backend can execute shell commands and control a browser. Never leave
+    # those capabilities anonymously reachable when an operator forgets a secret.
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        if not ACCESS_TOKEN:
+            return JSONResponse(
+                {"detail":"Backend authentication is not configured. Set SKYSOURCE_ACCESS_TOKEN before using the API."},
+                status_code=503,
+            )
+        supplied = request.headers.get("authorization", "")
+        expected = "Bearer " + ACCESS_TOKEN
+        if not secrets.compare_digest(supplied, expected):
             return JSONResponse({"detail":"Authentication required."},status_code=401)
     return await call_next(request)
 RUNNING: dict[str, asyncio.Task] = {}
@@ -297,7 +306,10 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
 
 @app.websocket("/ws/{pid}")
 async def websocket(ws:WebSocket,pid:str):
-    if ACCESS_TOKEN and ws.query_params.get("token") != ACCESS_TOKEN:
+    supplied = ws.query_params.get("token", "")
+    if not ACCESS_TOKEN:
+        await ws.close(code=1011, reason="Backend authentication is not configured."); return
+    if not secrets.compare_digest(supplied, ACCESS_TOKEN):
         await ws.close(code=4401); return
     workspace(pid); await ws.accept(); SOCKETS.setdefault(pid,set()).add(ws)
     try:
