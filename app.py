@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
-from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
+from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot, cleanup_idle_browsers as sandbox_cleanup_idle_browsers
 from github_runtime import clone_repository as github_clone, commit_files as github_commit, create_branch as github_create_branch, create_pull_request as github_create_pr
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -734,8 +734,20 @@ async def download_file(pid: str, path: str, agent_id: str | None = None):
     target = safe_path(pid, path, agent_id)
     if not target.is_file(): raise HTTPException(404, "File not found.")
     return FileResponse(target, filename=target.name)
+SANDBOX_CLEANUP_TASK: asyncio.Task | None = None
+
+
+async def sandbox_cleanup_loop():
+    while True:
+        await asyncio.to_thread(sandbox_cleanup_idle_browsers, 900)
+        await asyncio.sleep(60)
+
+
 @app.on_event("startup")
 async def resume_queued():
+    global SANDBOX_CLEANUP_TASK
+    if sandbox_enabled():
+        SANDBOX_CLEANUP_TASK = asyncio.create_task(sandbox_cleanup_loop())
     with db() as c:
         rows = c.execute(
             "SELECT tasks.id,tasks.project_id,tasks.prompt,tasks.agent_id,projects.owner_id "
@@ -755,4 +767,10 @@ async def resume_queued():
 
 @app.on_event("shutdown")
 async def shutdown_browsers():
+    if SANDBOX_CLEANUP_TASK:
+        SANDBOX_CLEANUP_TASK.cancel()
+        try:
+            await SANDBOX_CLEANUP_TASK
+        except asyncio.CancelledError:
+            pass
     await close_browsers()
