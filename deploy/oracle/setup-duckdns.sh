@@ -87,7 +87,11 @@ PY
 
 systemctl daemon-reload
 systemctl enable --now skysource-duckdns.timer
-/usr/local/sbin/skysource-duckdns-update
+DNS_RESULT="$(/usr/local/sbin/skysource-duckdns-update)"
+if [[ "$DNS_RESULT" != "OK" ]]; then
+  echo "DuckDNS did not confirm the update: $DNS_RESULT" >&2
+  exit 1
+fi
 cd "$ROOT"
 docker compose -f docker-compose.yml -f deploy/oracle/compose.override.yml up -d
 echo
