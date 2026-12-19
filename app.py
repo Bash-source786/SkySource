@@ -405,17 +405,6 @@ async def resume_queued():
         with db() as c: c.execute("UPDATE tasks SET status='queued' WHERE id=?",(r["id"],))
         RUNNING[r["id"]]=asyncio.create_task(run_agent(r["id"],r["project_id"],r["agent_id"] or "default-"+r["project_id"],r["prompt"]))
 
-@app.get("/api/browser/{pid}/state")
-async def browser_state(pid:str):
-    workspace(pid)
-    try: return await browser_snapshot(pid,DATA)
-    except Exception as e: return {"open":False,"error":str(e)}
-@app.get("/api/browser/{pid}/screenshot")
-async def browser_screenshot_file(pid:str):
-    workspace(pid)
-    try: path=await browser_screenshot(pid,DATA)
-    except Exception as e: raise HTTPException(409,str(e))
-    return FileResponse(path,media_type="image/png",filename="browser.png")
 @app.on_event("shutdown")
 async def shutdown_browsers():
     await close_browsers()
