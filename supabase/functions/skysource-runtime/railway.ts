@@ -383,6 +383,9 @@ export async function createOrGetRuntime(ownerId: string, workspaceId: string, a
       [reservation.row.id, ownerId],
     );
     const message = error instanceof Error ? error.message : String(error);
+    if (/PROJECT_SANDBOXES|sandbox.{0,40}(not enabled|unavailable)|feature.{0,40}(not enabled|unavailable)|priority boarding/i.test(message)) {
+      throw new Error("Railway Sandboxes are not enabled for this account. Enable Sandboxes through Priority Boarding in Railway, then reconnect.");
+    }
     if (/\b(limit|quota|concurrent|concurrency|maximum)\b/i.test(message)) {
       return { status: "capacity", sandbox_id: null, message: "Railway has reached the selected plan's sandbox or usage limit. The agent will wait and retry without consuming a task retry." };
     }
