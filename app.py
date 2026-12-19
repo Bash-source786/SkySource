@@ -515,7 +515,8 @@ async def call_tool(pid,tid,aid,name,args):
         if OWNER_ID.get():
             root = agent_workspace(pid, aid)
             used = sum(item.stat().st_size for item in root.rglob("*") if item.is_file() and not item.is_symlink())
-            if used + encoded_size > 100 * 1024 * 1024: return "This agent workspace has reached its 100 MB file quota."
+            previous = p.stat().st_size if p.is_file() else 0
+            if used - previous + encoded_size > 100 * 1024 * 1024: return "This agent workspace has reached its 100 MB file quota."
         p.parent.mkdir(parents=True,exist_ok=True); p.write_text(content)
         await event(pid,"file_changed",{"path":args["path"]},tid); return "File saved"
     if name=="list_files":
@@ -682,10 +683,11 @@ async def upload_file(pid: str, file: UploadFile = File(...), agent_id: str | No
     content = await file.read(1_000_001)
     if len(content) > 1_000_000: raise HTTPException(413, "A single upload is limited to 1 MB.")
     root = agent_workspace(pid, aid)
+    target = safe_path(pid, filename, aid)
     if OWNER_ID.get():
         used = sum(item.stat().st_size for item in root.rglob("*") if item.is_file() and not item.is_symlink())
-        if used + len(content) > 100 * 1024 * 1024: raise HTTPException(413, "This agent workspace has reached its 100 MB file quota.")
-    target = safe_path(pid, filename, aid)
+        previous = target.stat().st_size if target.is_file() else 0
+        if used - previous + len(content) > 100 * 1024 * 1024: raise HTTPException(413, "This agent workspace has reached its 100 MB file quota.")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
     await event(pid, "file_changed", {"path": filename, "agent_id": aid})
