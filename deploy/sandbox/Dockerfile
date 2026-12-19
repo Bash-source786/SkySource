@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir fastapi==0.115.12 uvicorn[standard]==0.34.0 playw
 RUN useradd --create-home --uid 10001 agent \
     && mkdir -p /workspace /opt/skysource-agent \
     && chown -R agent:agent /workspace /opt/skysource-agent
-COPY --chown=agent:agent server.py /opt/skysource-agent/server.py
+COPY --chown=agent:agent server.py smoke.py /opt/skysource-agent/
 USER agent
 WORKDIR /workspace
 ENV HOME=/workspace/.home
