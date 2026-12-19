@@ -180,7 +180,7 @@ async def exec_command(project_id: str, agent_id: str, workspace: Path, command:
             + "\n__skysource_status=$?; "
             + "case \"$PWD\" in "
             + "/workspace) : > /workspace/.skysource/terminal.cwd ;; "
-            + "/workspace/*) printf '%s' \"\${PWD#/workspace/}\" > /workspace/.skysource/terminal.cwd ;; "
+            + "/workspace/*) printf '%s' \"$PWD\" | cut -c11- > /workspace/.skysource/terminal.cwd ;; "
             + "esac; exit \"$__skysource_status\""
         )
         wrapped = "ulimit -c 0 -f 204800 -n 256; set -o pipefail; timeout 120s bash -lc " + shlex.quote(command_with_cwd) + " 2>&1 | head -c 16000"
