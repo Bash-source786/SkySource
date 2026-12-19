@@ -10,6 +10,7 @@ Open [SkySource Studio](https://skysource-studio-live.onrender.com) in a desktop
 
 - Create multiple named agents with separate projects and conversations.
 - Run two specialist agents in parallel on the same task, each with its own files, memory and browser profile.
+- Clone public/private GitHub repositories, create branches, commit and push selected workspace files, and open pull requests using a per-user fine-grained token.
 - Configure each agent's role instructions, persistent memory and model preference.
 - Sign in with email/password to sync agent settings, memory, files and conversations across devices.
 - Choose an AI provider/model and use your own provider key. Keys stay in the current browser session and are not uploaded or synced.
@@ -133,7 +134,7 @@ The private API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects 
 
 SkySource can execute shell commands and operate authenticated browser sessions. Run it on a dedicated machine or in the supplied container, keep shell approvals enabled, back up persistent data and never mount sensitive host paths into the agent workspace. Do not enable automatic shell approval on an internet-exposed service.
 
-Account mode validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider API key at rest. The encryption key is stored separately in the persistent data directory; back it up with the database or saved credentials cannot be recovered. With `SKYSOURCE_SANDBOX_ENABLED=true`, cloud-account terminal commands run in per-agent containers with no network, while browser automation runs in a separate per-agent browser container with a dedicated profile and no published host port. Both have resource limits and no Docker socket. The backend's Docker socket is a privileged host capability, so keep the backend patched and never expose its internal port. Cloud mode is capacity-limited to four concurrent runs globally and two per account, five workspaces and 20 agents per account, with a 100 MB file-tool quota per agent workspace. Two-agent team runs use both per-account concurrent slots. Local private mode remains a trusted single-owner runtime.
+Account mode validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider and GitHub API tokens at rest. The encryption key is stored separately in the persistent data directory; back it up with the database or saved credentials cannot be recovered. With `SKYSOURCE_SANDBOX_ENABLED=true`, cloud-account terminal commands run in per-agent containers with no network, while browser automation runs in a separate per-agent browser container with a dedicated profile and no published host port. Both have resource limits and no Docker socket. The backend's Docker socket is a privileged host capability, so keep the backend patched and never expose its internal port. Cloud mode is capacity-limited to four concurrent runs globally and two per account, five workspaces and 20 agents per account, with a 100 MB file-tool quota per agent workspace. Two-agent team runs use both per-account concurrent slots. Local private mode remains a trusted single-owner runtime.
 
 ### Experimental free cloud VM option
 
