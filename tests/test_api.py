@@ -243,3 +243,35 @@ def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
     os.utime(marker, (1, 1))
     assert sandbox_runtime.enabled() is False
 
+
+def test_approval_event_is_authorized_before_mutation(monkeypatch):
+    async def fake_supabase_user_id(token):
+        return token if token in {"approval-owner", "other-user"} else None
+
+    monkeypatch.setattr(app_module, "SUPABASE_URL", "https://auth.example.test")
+    monkeypatch.setattr(app_module, "SUPABASE_PUBLISHABLE_KEY", "test-publishable-key")
+    monkeypatch.setattr(app_module, "supabase_user_id", fake_supabase_user_id)
+
+    owner = TestClient(app, headers={"Authorization": "Bearer approval-owner"})
+    other = TestClient(app, headers={"Authorization": "Bearer other-user"})
+    project = owner.post("/api/projects", json={"name": "Approval ownership"}).raise_for_status().json()
+
+    with db() as conn:
+        cursor = conn.execute(
+            "INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",
+            (project["id"], None, "approval_required",
+             '{"command":"echo safe","decision":"pending"}', now()),
+        )
+        event_id = cursor.lastrowid
+
+    denied = other.post(f"/api/approvals/{event_id}", json={"approve": True})
+    assert denied.status_code == 404
+    with db() as conn:
+        payload = conn.execute("SELECT data FROM events WHERE id=?", (event_id,)).fetchone()["data"]
+    assert '"decision": "pending"' in payload
+
+    approved = owner.post(f"/api/approvals/{event_id}", json={"approve": True})
+    assert approved.status_code == 200
+    assert approved.json()["decision"] == "approved"
+    repeated = owner.post(f"/api/approvals/{event_id}", json={"approve": False})
+    assert repeated.status_code == 409
