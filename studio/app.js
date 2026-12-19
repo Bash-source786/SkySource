@@ -40,6 +40,22 @@ $("settingsOpen").onclick=openSettings;$("settingsTop").onclick=openSettings;$("
 $("provider").onchange=()=>{$("endpoint").value=endpoints[$("provider").value]||$("endpoint").value;const defaults={openrouter:"openrouter/free",deepseek:"deepseek-chat",google:"gemini-2.5-flash",openai:"gpt-4.1-mini",groq:"llama-3.3-70b-versatile"};$("modelInput").value=defaults[$("provider").value]||$("modelInput").value};
 $("modelSelect").onchange=()=>{$("modelInput").value=$("modelSelect").value;const s=settings();s.model=$("modelSelect").value;localStorage.setItem(SETTINGS_KEY,JSON.stringify(s));const p=current();p.modelName=s.model;p.modelProvider=s.provider||"openrouter";p.modelEndpoint=s.endpoint;persist();syncConnection()};
 $("clearKey").onclick=()=>{sessionStorage.removeItem("skysource.studio.key."+settings().provider);sessionStorage.removeItem("skysource.studio.key");$("apiKey").value="";syncConnection();toast("Session key cleared")};
+let installPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;$("installApp").textContent="Install app"});
+window.addEventListener("appinstalled",()=>{installPrompt=null;$("installApp").textContent="Installed";toast("SkySource added to your device")});
+$("installApp").onclick=async()=>{
+  if(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true){toast("SkySource is already installed");return;}
+  if(installPrompt){
+    installPrompt.prompt();
+    const choice=await installPrompt.userChoice;
+    if(choice.outcome==="accepted")toast("Installing SkySource…");
+    installPrompt=null;
+    return;
+  }
+  const ua=navigator.userAgent||"";
+  const isAppleMobile=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  toast(isAppleMobile?"In Safari, tap Share, then Add to Home Screen.":"Open your browser menu and choose Install app or Add to Home screen.");
+};
 $("mobileMenu").onclick=()=>$("sidebar").classList.toggle("open");
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t===b));["preview","code","terminal","browser"].forEach(name=>$(name+"Pane").classList.toggle("hidden",b.dataset.tab!==name));if(b.dataset.tab==="terminal"&&window.SkySourceRuntime)window.SkySourceRuntime.refreshTerminal();if(b.dataset.tab==="browser"&&window.SkySourceRuntime)window.SkySourceRuntime.refreshBrowser()});
 $("modelSelect").addEventListener("change",syncConnection);
