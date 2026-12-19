@@ -160,7 +160,7 @@ async def exec_command(project_id: str, agent_id: str, workspace: Path, command:
         raise ValueError("Enter a command under 4,000 characters.")
     def run():
         container, _ = _ensure(project_id, agent_id, workspace, "shell")
-        wrapped = "set -o pipefail; timeout 120s bash -lc " + shlex.quote(command) + " 2>&1 | head -c 16000"
+        wrapped = "ulimit -c 0 -f 204800 -n 256; set -o pipefail; timeout 120s bash -lc " + shlex.quote(command) + " 2>&1 | head -c 16000"
         result = container.exec_run(
             ["bash", "-lc", wrapped],
             user="10001:10001",
