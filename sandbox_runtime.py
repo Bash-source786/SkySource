@@ -1,0 +1,168 @@
+"""Per-agent Docker sandboxes for cloud accounts.
+
+Shell containers have no network. Browser containers have only an internal Docker
+network attachment, no host ports, no Docker socket, and a dedicated workspace.
+"""
+import asyncio
+import hashlib
+import os
+import secrets
+import shlex
+import threading
+from pathlib import Path
+
+import docker
+import httpx
+from docker.errors import APIError, ImageNotFound, NotFound
+
+IMAGE = os.getenv("SKYSOURCE_SANDBOX_IMAGE", "skysource-agent-sandbox:latest")
+NETWORK = os.getenv("SKYSOURCE_DOCKER_NETWORK", "skysource_default")
+DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data")).resolve()
+HOST_DATA_DIR = os.getenv("SKYSOURCE_HOST_DATA_DIR", "").strip()
+_lock = threading.RLock()
+_clients = {}
+
+def enabled() -> bool:
+    return os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true"
+
+def _identity(project_id: str, agent_id: str) -> str:
+    return hashlib.sha256((project_id + ":" + agent_id).encode()).hexdigest()[:20]
+
+def _paths(workspace: Path):
+    if not HOST_DATA_DIR:
+        raise RuntimeError("SKYSOURCE_HOST_DATA_DIR must point to the host's persistent data directory.")
+    relative = workspace.resolve().relative_to(DATA_DIR)
+    host_workspace = (Path(HOST_DATA_DIR).resolve() / relative)
+    host_workspace.mkdir(parents=True, exist_ok=True)
+    state = workspace / ".skysource"
+    state.mkdir(parents=True, exist_ok=True)
+    token_path = state / "runtime.token"
+    if token_path.exists():
+        token = token_path.read_text().strip()
+    else:
+        token = secrets.token_urlsafe(32)
+        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(token)
+    if len(token) < 32:
+        raise RuntimeError("The agent sandbox token is invalid.")
+    return host_workspace, token
+
+def _client():
+    return docker.from_env(timeout=12)
+
+def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
+    if not enabled():
+        raise RuntimeError("Per-agent Docker sandboxing is not enabled on this host.")
+    host_workspace, token = _paths(workspace)
+    suffix = _identity(project_id, agent_id)
+    name = f"skysource-{kind}-{suffix}"
+    with _lock:
+        client = _client()
+        try:
+            container = client.containers.get(name)
+            if container.attrs.get("Config", {}).get("Image") != IMAGE:
+                container.remove(force=True)
+                container = None
+        except NotFound:
+            container = None
+        if container is None:
+            environment = {"HOME": "/workspace/.home", "SKYSOURCE_SANDBOX_TOKEN": token}
+            options = dict(
+                image=IMAGE,
+                name=name,
+                detach=True,
+                user="10001:10001",
+                working_dir="/workspace",
+                volumes={str(host_workspace): {"bind": "/workspace", "mode": "rw"}},
+                environment=environment,
+                labels={"app": "skysource", "kind": kind, "workspace": project_id, "agent": agent_id},
+                mem_limit="768m",
+                nano_cpus=500_000_000,
+                pids_limit=128,
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
+                read_only=True,
+                tmpfs={"/tmp": "rw,noexec,nosuid,size=128m", "/run": "rw,noexec,nosuid,size=16m"},
+                restart_policy={"Name": "unless-stopped"},
+                shm_size="256m",
+            )
+            if kind == "shell":
+                options["command"] = ["sleep", "infinity"]
+                options["network_mode"] = "none"
+            else:
+                options["command"] = ["python", "/opt/skysource-agent/server.py"]
+                options["network"] = NETWORK
+            try:
+                container = client.containers.run(**options)
+            except (ImageNotFound, APIError) as exc:
+                raise RuntimeError("The isolated SkySource sandbox image is unavailable or could not start. Build deploy/sandbox/Dockerfile and check the Docker socket/network configuration.") from exc
+        elif container.status != "running":
+            container.start()
+        container.reload()
+        return container, token
+
+async def exec_command(project_id: str, agent_id: str, workspace: Path, command: str):
+    if not command.strip() or len(command) > 4000:
+        raise ValueError("Enter a command under 4,000 characters.")
+    def run():
+        container, _ = _ensure(project_id, agent_id, workspace, "shell")
+        wrapped = "set -o pipefail; timeout 120s bash -lc " + shlex.quote(command) + " 2>&1 | head -c 16000"
+        result = container.exec_run(
+            ["bash", "-lc", wrapped],
+            user="10001:10001",
+            workdir="/workspace",
+            environment={"HOME": "/workspace/.home"},
+            demux=True,
+        )
+        output = result.output
+        if isinstance(output, tuple):
+            output = b"".join(part or b"" for part in output)
+        return {"output": (output or b"").decode(errors="replace")[-16000:], "exit_code": result.exit_code}
+    return await asyncio.to_thread(run)
+
+def _browser_url(container):
+    container.reload()
+    networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+    network = networks.get(NETWORK) or next(iter(networks.values()), {})
+    address = network.get("IPAddress")
+    if not address:
+        raise RuntimeError("The isolated browser container has no address on the SkySource Docker network.")
+    return "http://" + address + ":8765"
+
+async def _browser_request(project_id: str, agent_id: str, workspace: Path, method: str, path: str, body=None):
+    container, token = await asyncio.to_thread(_ensure, project_id, agent_id, workspace, "browser")
+    url = _browser_url(container) + path
+    async with httpx.AsyncClient(timeout=50, trust_env=False, follow_redirects=False) as client:
+        response = await client.request(method, url, headers={"Authorization": "Bearer " + token}, json=body)
+    if response.status_code >= 400:
+        try:
+            detail = response.json().get("detail", "Isolated browser request failed.")
+        except ValueError:
+            detail = "Isolated browser request failed."
+        raise RuntimeError(str(detail))
+    return response.json()
+
+async def browser_navigate(project_id: str, agent_id: str, workspace: Path, url: str):
+    return await _browser_request(project_id, agent_id, workspace, "POST", "/navigate", {"url": url})
+
+async def browser_snapshot(project_id: str, agent_id: str, workspace: Path):
+    return await _browser_request(project_id, agent_id, workspace, "GET", "/snapshot")
+
+async def browser_click(project_id: str, agent_id: str, workspace: Path, selector: str):
+    return await _browser_request(project_id, agent_id, workspace, "POST", "/click", {"selector": selector})
+
+async def browser_type(project_id: str, agent_id: str, workspace: Path, selector: str, text: str):
+    return await _browser_request(project_id, agent_id, workspace, "POST", "/type", {"selector": selector, "text": text})
+
+async def browser_press(project_id: str, agent_id: str, workspace: Path, selector: str, key: str):
+    return await _browser_request(project_id, agent_id, workspace, "POST", "/press", {"selector": selector, "key": key})
+
+async def browser_screenshot(project_id: str, agent_id: str, workspace: Path, data_dir: Path):
+    import base64
+    result = await _browser_request(project_id, agent_id, workspace, "GET", "/screenshot")
+    folder = data_dir / "browser-screenshots" / _identity(project_id, agent_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "latest.png"
+    path.write_bytes(base64.b64decode(result["png"], validate=True))
+    return str(path)
