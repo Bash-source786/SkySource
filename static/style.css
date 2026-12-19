@@ -6,3 +6,4 @@
 .voice-controls{display:flex;align-items:center;gap:7px}.voicebtn{background:#171e29;color:#c5d0df;border:1px solid #303a49;border-radius:7px;padding:8px 10px;font-size:10px;cursor:pointer}.voicebtn[aria-pressed="true"],.voicebtn.listening{border-color:var(--accent);color:var(--accent)}@media(max-width:700px){.voice-controls{gap:5px}.voicebtn{padding:9px 8px;font-size:9px}}
 
 #teamRun{border-color:#445a36;background:#202d1b;color:var(--accent)}
+\n.file{align-items:center}.file span{min-width:0;flex:1;overflow-wrap:anywhere}.file-download{border:0;background:transparent;color:var(--muted);padding:3px 7px;cursor:pointer;border-radius:5px}.file-download:hover{background:#202a1d;color:var(--accent)}\n
