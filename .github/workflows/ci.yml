@@ -19,3 +19,17 @@ jobs:
         run: |
           python -m py_compile app.py browser_runtime.py skysource.py
           pytest -q
+
+      - name: Validate Oracle deployment files
+        run: |
+          bash -n deploy/oracle/setup-duckdns.sh
+          python -m pip install pyyaml
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in (
+              "deploy/oracle/cloud-init.yaml",
+              "deploy/oracle/compose.override.yml",
+          ):
+              yaml.safe_load(Path(path).read_text())
+          PY
