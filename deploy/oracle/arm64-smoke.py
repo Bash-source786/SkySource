@@ -52,7 +52,7 @@ async def main():
                 )
                 await mobile.goto("http://127.0.0.1:8765/", wait_until="domcontentloaded")
                 assert "SkySource" in await mobile.title()
-                for selector in ("#voiceBtn", "#teamRun", "#uploadFile", "#settingsBtn", "#send"):
+                for selector in ("#voiceBtn", "#teamRun", "#uploadFile", "#settingsBtnMobile", "#send"):
                     assert await mobile.locator(selector).is_visible(), f"Missing mobile control: {selector}"
                 assert await mobile.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile layout overflows horizontally"
 
