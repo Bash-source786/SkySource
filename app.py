@@ -746,7 +746,9 @@ async def sandbox_cleanup_loop():
 @app.on_event("startup")
 async def resume_queued():
     global SANDBOX_CLEANUP_TASK
-    if sandbox_enabled():
+    if os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() == "true":
+        # The host firewall service may start just after this container. The
+        # cleanup loop keeps checking and activates only once the guard is ready.
         SANDBOX_CLEANUP_TASK = asyncio.create_task(sandbox_cleanup_loop())
     with db() as c:
         rows = c.execute(
