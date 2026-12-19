@@ -97,7 +97,7 @@ def test_agents_have_separate_file_workspaces():
         "command": "pwd",
     })
     assert terminal.status_code == 200
-    assert f"/agents/{specialist}" in terminal.json()["output"]
+    assert f"/agent-workspaces/{pid}/{specialist}" in terminal.json()["output"]
 
     with db() as conn:
         conn.execute(
