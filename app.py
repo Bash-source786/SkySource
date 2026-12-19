@@ -221,6 +221,7 @@ class AgentIn(BaseModel): project_id:str="default"; name:str; instructions:str
 class SettingsIn(BaseModel):
     base_url:str|None=None; model:str|None=None; api_key:str|None=None; auto_approve:bool|None=None
 class ProjectIn(BaseModel): name:str
+class TeamIn(BaseModel): project_id:str; message:str; agent_ids:list[str]
 class TerminalIn(BaseModel): project_id:str="default"; command:str; agent_id:str|None=None
 class BrowserNavigateIn(BaseModel): url:str
 
@@ -337,6 +338,44 @@ async def chat(x:ChatIn):
     RUNNING_OWNER[tid] = owner_id
     RUNNING[tid]=asyncio.create_task(run_agent(tid,x.project_id,aid,x.message,x.model))
     return {"task_id":tid,"status":"queued"}
+
+@app.post("/api/orchestrate")
+async def orchestrate(x: TeamIn):
+    workspace(x.project_id)
+    agent_ids = list(dict.fromkeys(x.agent_ids))
+    if len(agent_ids) != 2:
+        raise HTTPException(400, "Choose exactly two distinct agents for a team run.")
+    if not x.message.strip() or len(x.message) > 4000:
+        raise HTTPException(400, "Enter a task between 1 and 4,000 characters.")
+    with db() as c:
+        rows = c.execute(
+            "SELECT id FROM agents WHERE project_id=? AND id IN (?,?)",
+            (x.project_id, agent_ids[0], agent_ids[1]),
+        ).fetchall()
+    if len(rows) != 2:
+        raise HTTPException(404, "One or more selected agents do not belong to this workspace.")
+    owner_id = OWNER_ID.get()
+    if owner_id:
+        active_for_user = sum(1 for value in RUNNING_OWNER.values() if value == owner_id)
+        if len(RUNNING) + 2 > 4 or active_for_user + 2 > 2:
+            raise HTTPException(429, "There is not enough free-host capacity for a two-agent run. Finish active tasks and try again.")
+    queued = []
+    for aid in agent_ids:
+        agent_workspace(x.project_id, aid)
+        tid = uuid.uuid4().hex
+        with db() as c:
+            c.execute(
+                "INSERT INTO messages(id,project_id,role,content,created,agent_id) VALUES(?,?,?,?,?,?)",
+                (uuid.uuid4().hex, x.project_id, "user", x.message, now(), aid),
+            )
+            c.execute(
+                "INSERT INTO tasks(id,project_id,prompt,status,created,updated,error,agent_id) VALUES(?,?,?,?,?,?,?,?)",
+                (tid, x.project_id, x.message, "queued", now(), now(), None, aid),
+            )
+        RUNNING_OWNER[tid] = owner_id
+        RUNNING[tid] = asyncio.create_task(run_agent(tid, x.project_id, aid, x.message))
+        queued.append({"task_id": tid, "agent_id": aid, "status": "queued"})
+    return {"tasks": queued, "mode": "parallel"}
 @app.post("/api/terminal")
 async def terminal(x:TerminalIn):
     require_private_execution()
