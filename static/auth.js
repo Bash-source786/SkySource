@@ -76,9 +76,11 @@
     if (mode === "token") { render(); return sessionStorage.getItem("skysource_token") || null; }
     client = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     if (!client) throw new Error("Account service could not load.");
-    client.auth.onAuthStateChange((_event, next) => {
+    client.auth.onAuthStateChange((event, next) => {
       session = next || null; render();
-      window.dispatchEvent(new CustomEvent("skysource:session", { detail: { signedIn: !!session } }));
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "INITIAL_SESSION") {
+        window.dispatchEvent(new CustomEvent("skysource:session", { detail: { signedIn: !!session } }));
+      }
     });
     const { data, error } = await client.auth.getSession();
     if (error) throw error;
