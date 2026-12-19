@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
 concurrency:
-  group: skysource-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: skysource-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
