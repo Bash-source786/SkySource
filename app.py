@@ -100,6 +100,10 @@ def safe_path(pid, rel, aid=None):
     if target != base and base not in target.parents: raise HTTPException(400,"Path escapes workspace")
     return target
 async def event(pid, typ, data, task_id=None):
+    if isinstance(data,dict) and task_id:
+        with db() as c:
+            task=c.execute("SELECT agent_id FROM tasks WHERE id=? AND project_id=?",(task_id,pid)).fetchone()
+        if task and task["agent_id"]: data={**data,"agent_id":task["agent_id"]}
     payload={"type":typ,"data":data,"task_id":task_id,"created":now()}
     with db() as c: c.execute("INSERT INTO events(project_id,task_id,type,data,created) VALUES(?,?,?,?,?)",(pid,task_id,typ,json.dumps(data),payload["created"]))
     for ws in list(SOCKETS.get(pid,set())):
@@ -197,7 +201,7 @@ async def terminal(x:TerminalIn):
     except asyncio.TimeoutError:
         proc.kill(); await proc.wait(); raise HTTPException(408,"Command timed out after 120 seconds.")
     result=output.decode(errors="replace")[-16000:]
-    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode})
+    await event(x.project_id,"terminal_output",{"command":x.command,"output":result,"exit_code":proc.returncode,"agent_id":agent_workspace(x.project_id,x.agent_id).name if x.agent_id else None})
     return {"output":result,"exit_code":proc.returncode}
 @app.post("/api/tasks/{tid}/cancel")
 async def cancel(tid:str):
