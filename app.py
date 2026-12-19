@@ -8,7 +8,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from browser_runtime import navigate as browser_navigate, snapshot as browser_snapshot, click as browser_click, type_text as browser_type, press as browser_press, screenshot as browser_screenshot, close_all as close_browsers
 from sandbox_runtime import enabled as sandbox_enabled, exec_command as sandbox_exec, browser_navigate as sandbox_browser_navigate, browser_snapshot as sandbox_browser_snapshot, browser_click as sandbox_browser_click, browser_type as sandbox_browser_type, browser_press as sandbox_browser_press, browser_screenshot as sandbox_browser_screenshot
-from github_runtime import clone_repository as github_clone, commit_files as github_commit, create_pull_request as github_create_pr
+from github_runtime import clone_repository as github_clone, commit_files as github_commit, create_branch as github_create_branch, create_pull_request as github_create_pr
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -457,6 +457,7 @@ TOOLS=[
  {"type":"function","function":{"name":"browser_press","description":"Press a keyboard key on a page element using a CSS selector.","parameters":{"type":"object","properties":{"selector":{"type":"string"},"key":{"type":"string"}},"required":["selector","key"]}}},
  {"type":"function","function":{"name":"browser_screenshot","description":"Capture the current browser viewport for the workspace.","parameters":{"type":"object","properties":{}}}},
  {"type":"function","function":{"name":"github_clone","description":"Clone a public or private GitHub repository archive into this agent workspace.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"ref":{"type":"string"},"destination":{"type":"string"}},"required":["repo"]}}},
+ {"type":"function","function":{"name":"github_create_branch","description":"Create a new GitHub branch from an existing base branch.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"base":{"type":"string"}},"required":["repo","branch"]}}},
  {"type":"function","function":{"name":"github_commit","description":"Commit and push selected workspace files to a GitHub branch using the connected account token.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"message":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"repo_path":{"type":"string"}},"required":["repo","branch","message","files"]}}},
  {"type":"function","function":{"name":"github_create_pr","description":"Open a pull request for a branch in a GitHub repository.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"head":{"type":"string"},"base":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["repo","head","base","title"]}}},
  {"type":"function","function":{"name":"memory_save","description":"Save a useful durable fact or instruction to this agent's long-term memory.","parameters":{"type":"object","properties":{"content":{"type":"string"}},"required":["content"]}}},
@@ -507,6 +508,8 @@ async def call_tool(pid,tid,aid,name,args):
         path=await browser_screenshot(runtime_id,DATA); await event(pid,"browser_screenshot",{"path":path},tid); return "Screenshot saved to "+path
     if name == "github_clone":
         return json.dumps(await github_clone(agent_workspace(pid, aid), args["repo"], setting("github_token", ""), args.get("ref", ""), args.get("destination", "repos")))
+    if name == "github_create_branch":
+        return json.dumps(await github_create_branch(args["repo"], setting("github_token", ""), args["branch"], args.get("base", "main")))
     if name == "github_commit":
         return json.dumps(await github_commit(agent_workspace(pid, aid), args["repo"], setting("github_token", ""), args["branch"], args["message"], args["files"], args.get("repo_path", "repos/" + args["repo"].split("/")[-1])))
     if name == "github_create_pr":
