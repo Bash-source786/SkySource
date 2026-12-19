@@ -15,6 +15,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile app.py
       - run: python -c "from app import app; print(app.title)"
+      - name: Validate browser client JavaScript
+        run: |
+          node --check static/app.js
+          node --check static/auth.js
       - name: Runtime and API tests
         run: |
           python -m py_compile app.py browser_runtime.py skysource.py
