@@ -60,9 +60,9 @@ function openCreateFile(){
 }
 function closeCreateFile(){$("createFileModal").classList.add("hidden")}
 function createFile(){
-  const path=$("newFilePath").value.trim().replaceAll("\\\\","/");
+  const path=$("newFilePath").value.trim().replace(/\\/g,"/");
   const p=current();
-  if(!path||path.length>240||path.startsWith("/")||path.split("/").some(part=>!part||part==="."||part==="..")||/[\\u0000-\\u001f]/.test(path)||p.files[path]!==undefined){
+  if(!path||path.length>240||path.startsWith("/")||path.split("/").some(part=>!part||part==="."||part==="..")||/[\u0000-\u001f]/.test(path)||p.files[path]!==undefined){
     toast("Enter a valid new file path");$("newFilePath").focus();return;
   }
   p.files[path]="";p.fileMeta=p.fileMeta||{};p.fileMeta[path]={updatedAt:Date.now(),lastSyncedAt:0};p.deletedFiles=p.deletedFiles||{};delete p.deletedFiles[path];
