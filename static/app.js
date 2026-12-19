@@ -43,6 +43,6 @@ $("saveSettings").onclick=async()=>{let d={base_url:$("baseUrl").value,model:$("
 $("themeBtn").onclick=()=>document.body.classList.toggle("light");
 async function bootstrap(){try{let s=await api("/api/settings");setModels(s.base_url,localStorage.getItem("skysource_model")||s.model);let ps=await api("/api/projects");if(!ps.length){let p=await api("/api/projects",{method:"POST",body:JSON.stringify({name:"My workspace"})});ps=[p]}await selectProject(ps[0].id,ps[0].name)}catch(e){activity("Startup error",e.message)}}
 window.skyBootstrap=bootstrap;
-window.addEventListener("skysource:session",e=>{if(e.detail?.signedIn)bootstrap();else{$("messages").innerHTML="";$("projects").innerHTML="";activity("Sign in required","Your private SkySource workspace is locked.")}});
+window.addEventListener("skysource:session",e=>{if(ws){ws.close();ws=null}if(e.detail?.signedIn)bootstrap();else{$("messages").innerHTML="";$("projects").innerHTML="";activity("Sign in required","Your private SkySource workspace is locked.")}});
 window.SkySourceAuth?.ready?.then(session=>{if(session)bootstrap();else{activity("Sign in to SkySource","Create an account or sign in to open your private workspace.");window.SkySourceAuth.open()}});
 if("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("/static/sw.js").catch(()=>{});
