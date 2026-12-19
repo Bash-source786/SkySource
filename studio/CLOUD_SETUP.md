@@ -42,7 +42,7 @@ to the Redirect URLs allow-list. Do not change the project-wide Site URL because
 
 Railway OAuth client registration is automatic on the first connection. The server stores the confidential OAuth client credentials in Supabase Vault. Each user's refresh token is separately encrypted with the SkySource AES-256-GCM key and stored in the owner-scoped provider credentials table. Users do not need to create an OAuth application or paste a Railway token into SkySource.
 
-1. Railway Sandboxes are available on Railway plans that support sandbox usage; the account owner authorizes the specific project or projects SkySource may use.
+1. Railway Sandboxes require the connected Railway account to have Sandboxes enabled through Priority Boarding. Priority Boarding is an account-level opt-in to Railway beta features; every end user who connects their own Railway account must have access. If the feature is unavailable, SkySource cannot create a remote computer for that account. The account owner authorizes the specific project or projects SkySource may use.
 2. Sign in to SkySource and choose Connect Railway in Settings.
 3. Authorize the requested project access, then choose the Railway project and environment that should host the agent computers.
 
