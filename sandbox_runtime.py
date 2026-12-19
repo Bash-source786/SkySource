@@ -1,7 +1,8 @@
 """Per-agent Docker sandboxes for cloud accounts.
 
-Shell containers have no network. Browser containers have only an internal Docker
-network attachment, no host ports, no Docker socket, and a dedicated workspace.
+Shell containers use a dedicated egress-only network guarded by host firewall
+rules. Browser containers have no host ports or Docker socket and use a
+dedicated per-agent workspace/profile.
 """
 import asyncio
 import hashlib
@@ -24,6 +25,11 @@ HOST_DATA_DIR = os.getenv("SKYSOURCE_HOST_DATA_DIR", "").strip()
 _lock = threading.RLock()
 _docker_client = None
 
+def _network_subnet(network) -> str:
+    configs = network.attrs.get("IPAM", {}).get("Config") or []
+    return str(configs[0].get("Subnet", "")) if configs else ""
+
+
 def enabled() -> bool:
     if os.getenv("SKYSOURCE_SANDBOX_ENABLED", "false").lower() != "true":
         return False
@@ -32,8 +38,27 @@ def enabled() -> bool:
     marker = DATA_DIR / ".egress-guard-ready"
     try:
         boot_time = time.time() - float(Path("/proc/uptime").read_text().split()[0])
-        return marker.is_file() and marker.stat().st_mtime >= boot_time
-    except (OSError, ValueError, IndexError):
+        if not marker.is_file() or marker.stat().st_mtime < boot_time:
+            return False
+        recorded = dict(
+            line.split("=", 1) for line in marker.read_text().splitlines() if "=" in line
+        )
+        if recorded.get("app_network") != NETWORK or recorded.get("shell_network") != SHELL_NETWORK:
+            return False
+        client = _client()
+        app_network = client.networks.get(NETWORK)
+        shell_network = client.networks.get(SHELL_NETWORK)
+        options = shell_network.attrs.get("Options") or {}
+        return (
+            options.get("com.docker.network.bridge.enable_icc") == "false"
+            and recorded.get("app_subnet") == _network_subnet(app_network)
+            and recorded.get("shell_subnet") == _network_subnet(shell_network)
+            and bool(recorded.get("app_subnet"))
+            and bool(recorded.get("shell_subnet"))
+        )
+    except Exception:
+        # Fail closed if Docker, the firewall marker, or either network cannot
+        # be verified. Never create a replacement network without host rules.
         return False
 
 def _identity(project_id: str, agent_id: str) -> str:
@@ -107,10 +132,9 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
             )
             if kind == "shell":
                 options["command"] = ["sleep", "infinity"]
-                try:
-                    client.networks.get(SHELL_NETWORK)
-                except NotFound:
-                    client.networks.create(name=SHELL_NETWORK, driver="bridge", options={"com.docker.network.bridge.enable_icc": "false"})
+                # enabled() has already verified this network against the
+                # boot-time firewall marker. Do not recreate it here.
+                client.networks.get(SHELL_NETWORK)
                 options["network"] = SHELL_NETWORK
             else:
                 options["command"] = ["python", "/opt/skysource-agent/server.py"]
