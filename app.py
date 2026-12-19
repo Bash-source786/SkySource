@@ -293,8 +293,11 @@ async def run_agent(tid,pid,aid,prompt,model_override=None):
     # One agent has one terminal and one persistent browser session. Serialize
     # its runs to prevent concurrent tasks from racing over the same files/page.
     lock=AGENT_LOCKS.setdefault(pid+":"+aid,asyncio.Lock())
-    async with lock:
-        await run_agent_inner(tid,pid,aid,prompt,model_override)
+    try:
+        async with lock:
+            await run_agent_inner(tid,pid,aid,prompt,model_override)
+    finally:
+        RUNNING.pop(tid,None)
 
 async def run_agent_inner(tid,pid,aid,prompt,model_override=None):
     try:
