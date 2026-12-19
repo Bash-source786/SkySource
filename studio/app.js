@@ -52,6 +52,7 @@ $("createAgentCancel").onclick=closeCreateAgent;
 $("createAgentConfirm").onclick=createAgent;
 $("createAgentModal").addEventListener("click",event=>{if(event.target===$("createAgentModal"))closeCreateAgent()});
 $("newAgentName").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();createAgent()}});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("createAgentModal").classList.contains("hidden"))closeCreateAgent()});
 $("addFile").onclick=()=>{const path=prompt("New file path (for example: components/header.html)");if(!path)return;const p=current();if(path.startsWith("/")||path.split("/").includes("..")||p.files[path]!==undefined){toast("Invalid or existing file path");return}p.files[path]="";p.fileMeta=p.fileMeta||{};p.fileMeta[path]={updatedAt:Date.now(),lastSyncedAt:0};p.deletedFiles=p.deletedFiles||{};delete p.deletedFiles[path];persist();openFile(path);renderFiles()};
 $("downloadFile").onclick=()=>{if(!activeFile)return;const blob=new Blob([current().files[activeFile]],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=activeFile.split("/").pop();a.click();URL.revokeObjectURL(a.href)};
 $("exportProject").onclick=exportProject;$("refreshPreview").onclick=renderPreview;$("openPreview").onclick=()=>{const w=window.open();if(w){w.document.open();w.document.write($("preview").srcdoc);w.document.close()}};
