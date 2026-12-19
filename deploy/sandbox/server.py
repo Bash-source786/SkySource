@@ -57,7 +57,7 @@ async def page():
         _context = await _playwright.chromium.launch_persistent_context(
             user_data_dir=profile,
             headless=True,
-            args=["--disable-dev-shm-usage"],
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
             viewport={"width": 1440, "height": 900},
             accept_downloads=True,
         )
