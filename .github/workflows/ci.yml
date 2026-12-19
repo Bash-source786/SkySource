@@ -46,6 +46,10 @@ jobs:
         run: docker build --platform linux/arm64 -t skysource:ci .
       - name: Launch Chromium inside the ARM64 runtime image
         run: docker run --rm --entrypoint python skysource:ci /app/deploy/oracle/arm64-smoke.py
+      - name: Build the isolated agent sandbox on ARM64
+        run: docker build --platform linux/arm64 -f deploy/sandbox/Dockerfile -t skysource-agent-sandbox:ci deploy/sandbox
+      - name: Launch Chromium inside the isolated sandbox image
+        run: docker run --rm --entrypoint python skysource-agent-sandbox:ci /opt/skysource-agent/smoke.py
       - name: Verify Ollama publishes an ARM64 image
         run: |
           docker manifest inspect ollama/ollama:latest | grep -q '"architecture": "arm64"'
