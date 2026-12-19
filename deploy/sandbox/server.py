@@ -3,12 +3,13 @@ import asyncio
 import base64
 import ipaddress
 import os
+from pathlib import Path
 import socket
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
 
 TOKEN = os.environ["SKYSOURCE_SANDBOX_TOKEN"]
 app = FastAPI(title="SkySource isolated browser")
@@ -111,9 +112,23 @@ async def click(body: dict):
     selector = str(body.get("selector", ""))
     if not selector or len(selector) > 1000:
         raise HTTPException(400, "A valid selector is required.")
-    await p.locator(selector).first.click(timeout=15000)
-    await p.wait_for_timeout(500)
-    return {"url": p.url, "title": await p.title()}
+    try:
+        async with p.expect_download(timeout=2500) as pending:
+            await p.locator(selector).first.click(timeout=15000)
+        download = await pending.value
+        temporary = await download.path()
+        if temporary and Path(temporary).stat().st_size > 25 * 1024 * 1024:
+            await download.delete()
+            return {"downloaded": False, "error": "Browser downloads are limited to 25 MB."}
+        filename = Path(download.suggested_filename.replace("\\", "/")).name
+        if not filename or filename in {".", ".."}:
+            filename = "download.bin"
+        target = Path("/workspace") / filename
+        await download.save_as(str(target))
+        return {"url": p.url, "title": await p.title(), "downloaded": True, "path": filename}
+    except PlaywrightTimeoutError:
+        await p.wait_for_timeout(400)
+        return {"url": p.url, "title": await p.title(), "downloaded": False}
 
 @app.post("/type")
 async def type_text(body: dict):
