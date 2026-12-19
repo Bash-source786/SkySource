@@ -104,7 +104,7 @@ For private remote access without opening a public port:
 
 Tailscale Serve makes the local web app available only to devices/users allowed by your tailnet; it does not make SkySource a public website. It proxies to the loopback-bound app and supplies HTTPS. See the [official Tailscale Serve guide](https://tailscale.com/docs/features/tailscale-serve).
 
-The API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing, and rejects requests without the matching bearer token. Docker Compose requires the value to be set. If you deliberately expose SkySource publicly by another method, also put it behind HTTPS and rate limiting, and understand that the current application is a single-owner self-hosted instance, not a secure public multi-tenant SaaS.
+The private API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing and rejects requests without the matching bearer token. For account-based deployments, set both `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; every protected HTTP and WebSocket request is then checked against Supabase Auth, and project/workspace/settings access is scoped to the authenticated user. The legacy shared token is not accepted as a bypass in account mode.
 
 ## Environment variables
 
@@ -117,13 +117,16 @@ The API fails closed if `SKYSOURCE_ACCESS_TOKEN` is missing, and rejects request
 | `OLLAMA_MODEL` | Model downloaded during first startup |
 | `DATA_DIR` | Persistent application data directory |
 | `AUTO_APPROVE` | Keep `false` to require shell approval |
-| `SKYSOURCE_ACCESS_TOKEN` | Required bearer token for every protected API and WebSocket connection |
+| `SKYSOURCE_ACCESS_TOKEN` | Private single-owner bearer token; ignored as a bypass when Supabase account mode is enabled |
+| `SUPABASE_URL` | Supabase project URL; set with the publishable key to enable account mode |
+| `SUPABASE_PUBLISHABLE_KEY` | Public Supabase publishable key used to validate account sessions |
+| `CREDENTIAL_ENCRYPTION_KEY` | Optional Fernet key for provider credentials; if omitted, a 0600 key is generated in persistent `DATA_DIR` |
 
 ## Security
 
 SkySource can execute shell commands and operate authenticated browser sessions. Run it on a dedicated machine or in the supplied container, keep shell approvals enabled, back up persistent data and never mount sensitive host paths into the agent workspace. Do not enable automatic shell approval on an internet-exposed service.
 
-The current app is designed for one trusted owner per installation. Workspaces are organizational boundaries, not security boundaries between strangers. Do not run a public shared instance for untrusted users until per-user authentication, per-agent sandbox isolation, encrypted credential storage, audit controls and resource quotas are implemented.
+Account mode now validates Supabase sessions, enforces owner-scoped workspace and settings access, and encrypts each user's saved provider API key at rest. The encryption key is stored separately in the persistent data directory; back up that key with the database or saved credentials cannot be recovered. **Cloud-account users currently cannot use terminal or remote-browser execution**: those operations are deliberately fail-closed until per-agent OS/container isolation is completed. Local private mode retains the full single-owner terminal/browser runtime. Do not expose this host as a public multi-user computer-use service yet; resource quotas, durable multi-user task orchestration, per-agent browser isolation and production deployment checks remain outstanding.
 
 ### Experimental free cloud VM option
 
