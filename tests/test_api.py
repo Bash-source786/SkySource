@@ -230,3 +230,16 @@ def test_github_repository_validation_and_workspace_boundary(tmp_path):
     except ValueError:
         pass
 
+def test_sandbox_requires_current_boot_firewall_marker(tmp_path, monkeypatch):
+    import os
+    import sandbox_runtime
+    monkeypatch.setenv("SKYSOURCE_SANDBOX_ENABLED", "true")
+    monkeypatch.setenv("SKYSOURCE_EGRESS_GUARD_READY", "true")
+    monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    assert sandbox_runtime.enabled() is False
+    marker = tmp_path / ".egress-guard-ready"
+    marker.write_text("ready")
+    assert sandbox_runtime.enabled() is True
+    os.utime(marker, (1, 1))
+    assert sandbox_runtime.enabled() is False
+
