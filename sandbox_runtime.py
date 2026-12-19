@@ -95,6 +95,7 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
         raise RuntimeError("Per-agent Docker sandboxing is not enabled on this host.")
     host_workspace, token = _paths(workspace)
     suffix = _identity(project_id, agent_id)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()[:20]
     name = f"skysource-{kind}-{suffix}"
     with _lock:
         client = _client()
@@ -106,7 +107,7 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
             raise RuntimeError("The isolated SkySource sandbox image has not been built on this host.") from exc
         try:
             container = client.containers.get(name)
-            if container.image.id != desired_image_id:
+            if container.image.id != desired_image_id or container.labels.get("token_hash") != token_hash:
                 container.remove(force=True)
                 container = None
         except NotFound:
@@ -121,7 +122,7 @@ def _ensure(project_id: str, agent_id: str, workspace: Path, kind: str):
                 working_dir="/workspace",
                 volumes={str(host_workspace): {"bind": "/workspace", "mode": "rw"}},
                 environment=environment,
-                labels={"app": "skysource", "kind": kind, "workspace": project_id, "agent": agent_id},
+                labels={"app": "skysource", "kind": kind, "workspace": project_id, "agent": agent_id, "token_hash": token_hash},
                 mem_limit="768m",
                 nano_cpus=500_000_000,
                 pids_limit=128,
