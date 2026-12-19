@@ -14,7 +14,7 @@ Important caveats:
 - Oracle may reclaim an Always Free VM if CPU, network and (for A1) memory usage all remain below its stated thresholds over a seven-day period.
 - Most users need a phone number and payment card to verify an Oracle account. Oracle says the card is not charged unless the account is upgraded; do not upgrade or provision paid resources.
 - Capacity errors can prevent an Always Free VM from being created.
-- This is one shared VM, not one VM per agent. It does not yet provide per-agent OS/container isolation.
+- This is one shared VM, not one VM per agent. The bootstrap builds an isolated per-agent shell/browser container image; the containers remain resource-limited and share the VM's finite CPU/RAM budget.
 - The 2 OCPU/12 GB limit is shared by the entire account. Stay inside the Always Free labels and quotas.
 
 ## Provisioning outline
@@ -23,7 +23,7 @@ Important caveats:
 2. Create an Ubuntu ARM64 VM using the **VM.Standard.A1.Flex Always Free shape**, allocating no more than 2 OCPUs and 12 GB RAM. Do not select a paid shape or upgrade the account.
 3. Allocate a boot volume within the Always Free storage allowance and assign a public IPv4 address.
 4. In the VCN security list or network security group, allow inbound TCP 22 from your own IP only, and TCP 80/443 from the internet. Do not open port 8000 or 11434.
-5. Paste `cloud-init.yaml` from this folder into the instance's cloud-init/user-data field when creating the VM. It installs Docker, clones SkySource and starts the local runtime. The initial model download can take a while.
+5. Paste `cloud-init.yaml` from this folder into the instance's cloud-init/user-data field when creating the VM. It installs Docker, clones SkySource, builds the per-agent sandbox image and starts the local runtime. The initial model and Chromium downloads can take a while.
 6. SSH into the VM and run `sudo /opt/skysource/deploy/oracle/setup-duckdns.sh`. The script asks for a DuckDNS subdomain and token, updates DNS, and configures Caddy to obtain HTTPS automatically.
 7. Keep the bearer token in `/opt/skysource/.env` private. The browser will ask for it when you first use the app.
 
@@ -37,12 +37,14 @@ The intended free hostname is `skysource.duckdns.org`, if available. DuckDNS sub
 
 ## Runtime details
 
-- Docker Compose runs SkySource, Chromium and Ollama on the VM.
+- Docker Compose runs SkySource and Ollama. The bootstrap also builds a separate image used for per-agent shell and browser containers.
+- Each cloud agent gets a shell container with no network and a separate browser container on the private Compose network. The browser service has a per-agent token, persistent profile, public-URL filtering, no host port and no Docker socket. Both containers run as an unprivileged user with memory/CPU/PID limits.
+- The backend container receives the host Docker socket so it can create these isolated containers. Keep the API private behind Caddy/HTTPS and keep the image updated; never mount the Docker socket into an agent container.
 - The model defaults to `qwen3:1.7b` to fit the small free ARM host more comfortably. A larger model may be slower or exceed available memory.
 - Data is persisted in `/opt/skysource/data` and the Ollama Docker volume.
 - Shell approvals remain enabled.
 - The app binds to loopback on port 8000; Caddy is the only public web entry point.
-- This is a private, single-owner deployment. It is **not** the final public multi-user service.
+- The bootstrap starts in private single-owner token mode. To enable account mode later, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `/opt/skysource/.env`, configure the Supabase Auth redirect allowlist for the final HTTPS hostname, then restart the stack. Account mode validates user sessions and scopes projects/settings by owner. Keep the public hostname private until that configuration and the full deployment smoke tests are complete.
 
 ## Update
 
