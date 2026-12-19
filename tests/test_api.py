@@ -306,3 +306,48 @@ def test_approval_event_is_authorized_before_mutation(monkeypatch):
     assert approved.json()["decision"] == "approved"
     repeated = owner.post(f"/api/approvals/{event_id}", json={"approve": False})
     assert repeated.status_code == 409
+
+def test_idle_browser_cleanup_stops_only_stale_profiles(tmp_path, monkeypatch):
+    import os
+    import sandbox_runtime
+
+    class Container:
+        def __init__(self, project_id, agent_id):
+            self.labels = {"workspace": project_id, "agent": agent_id}
+            self.status = "running"
+            self.stopped = False
+
+        def reload(self):
+            return None
+
+        def stop(self, timeout=5):
+            self.stopped = True
+            self.status = "exited"
+
+    class Containers:
+        def __init__(self, items):
+            self.items = items
+
+        def list(self, all=True, filters=None):
+            return self.items
+
+    old = Container("project-old", "agent-old")
+    recent = Container("project-recent", "default-project-recent")
+    old_marker = tmp_path / "agent-workspaces" / "project-old" / "agent-old" / ".skysource" / "browser.last_used"
+    recent_marker = tmp_path / "workspaces" / "project-recent" / ".skysource" / "browser.last_used"
+    old_marker.parent.mkdir(parents=True)
+    recent_marker.parent.mkdir(parents=True)
+    old_marker.touch()
+    recent_marker.touch()
+    os.utime(old_marker, (1, 1))
+
+    class Docker:
+        containers = Containers([old, recent])
+
+    monkeypatch.setattr(sandbox_runtime, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sandbox_runtime, "enabled", lambda: True)
+    monkeypatch.setattr(sandbox_runtime, "_client", lambda: Docker())
+
+    assert sandbox_runtime.cleanup_idle_browsers(900) == 1
+    assert old.stopped is True
+    assert recent.stopped is False
